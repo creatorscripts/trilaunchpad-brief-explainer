@@ -1,0 +1,73 @@
+name: Render reader story film
+
+on:
+  repository_dispatch:
+    types: [render-storyfilm]
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: "JSON payload (same shape as client_payload)"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: render-storyfilm
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PAGES_BASE: https://creatorscripts.github.io/trilaunchpad-brief-explainer
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Prepare payload and assets
+        env:
+          CP: ${{ toJSON(github.event.client_payload) }}
+          WD: ${{ github.event.inputs.payload }}
+        run: python3 storyfilm/prepare_storyfilm.py
+
+      - name: Render
+        run: python3 storyfilm/render_storyfilm.py storyfilm/work
+
+      - name: Publish file
+        run: |
+          mkdir -p docs/story-films
+          cp storyfilm/work/out.mp4 "docs/story-films/$FILE"
+          echo "BYTES=$(stat -c%s docs/story-films/$FILE)" >> "$GITHUB_ENV"
+          echo "DURATION=$(ffprobe -v error -show_entries format=duration -of csv=p=0 docs/story-films/$FILE)" >> "$GITHUB_ENV"
+          git config user.name "story-film-bot"
+          git config user.email "story-film-bot@users.noreply.github.com"
+          git add "docs/story-films/$FILE"
+          git commit -m "story film: $RUN_KEY"
+          git pull --rebase -q && git push -q
+
+      - name: Wait for GitHub Pages
+        run: |
+          URL="$PAGES_BASE/story-films/$FILE"
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL")
+            [ "$code" = "200" ] && echo "live: $URL" && break
+            sleep 10
+          done
+          echo "VIDEO_URL=$URL" >> "$GITHUB_ENV"
+          [ "$code" = "200" ]
+
+      - name: Callback (success)
+        if: success() && env.CALLBACK != ''
+        run: |
+          curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
+            -d "{\"action\":\"rendered\",\"run_key\":\"$RUN_KEY\",\"status\":\"rendered\",\"video_url\":\"$VIDEO_URL\",\"bytes\":$BYTES,\"duration\":$DURATION,\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
+
+      - name: Callback (failure)
+        if: failure() && env.CALLBACK != ''
+        run: |
+          curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
+            -d "{\"action\":\"rendered\",\"run_key\":\"$RUN_KEY\",\"status\":\"failed\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
