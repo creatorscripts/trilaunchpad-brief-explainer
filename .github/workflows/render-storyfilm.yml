@@ -48,7 +48,7 @@ jobs:
           git add "docs/story-films/$FILE"
           bash scripts/prune-renders.sh
           git diff --cached --quiet || git commit -m "story film: $RUN_KEY"
-          git pull --rebase -q && git push -q
+          git pull --rebase -X theirs -q && git push -q
 
       - name: Wait for GitHub Pages
         run: |

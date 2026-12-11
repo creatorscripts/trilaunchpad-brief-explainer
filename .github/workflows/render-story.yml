@@ -66,7 +66,7 @@ jobs:
           git add "docs/renders/story/$FILE"
           bash scripts/prune-renders.sh
           git diff --cached --quiet || git commit -m "story render: $RUN_KEY"
-          git pull --rebase -q && git push -q
+          git pull --rebase -X theirs -q && git push -q
 
       - name: Wait for GitHub Pages
         run: |
