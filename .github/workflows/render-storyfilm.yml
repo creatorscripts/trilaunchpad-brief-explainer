@@ -46,7 +46,8 @@ jobs:
           git config user.name "story-film-bot"
           git config user.email "story-film-bot@users.noreply.github.com"
           git add "docs/story-films/$FILE"
-          git commit -m "story film: $RUN_KEY"
+          bash scripts/prune-renders.sh
+          git diff --cached --quiet || git commit -m "story film: $RUN_KEY"
           git pull --rebase -q && git push -q
 
       - name: Wait for GitHub Pages

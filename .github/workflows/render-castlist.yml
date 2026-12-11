@@ -63,7 +63,8 @@ jobs:
           git config user.name "brief-explainer-bot"
           git config user.email "brief-explainer-bot@users.noreply.github.com"
           git add "docs/renders/$FILE"
-          git commit -m "castlist render: $RUN_KEY"
+          bash scripts/prune-renders.sh
+          git diff --cached --quiet || git commit -m "castlist render: $RUN_KEY"
           git pull --rebase -q && git push -q
 
       - name: Wait for GitHub Pages
