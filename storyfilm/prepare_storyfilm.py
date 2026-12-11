@@ -74,5 +74,7 @@ cb = p.get("callback") or ""
 if cb:
     print(f"::add-mask::{cb}")
 with open(os.environ["GITHUB_ENV"], "a") as f:
-    f.write(f"RUN_KEY={run_key}\nFILE={run_key}.mp4\nCALLBACK={cb}\n")
+    ver = os.environ.get("GITHUB_RUN_ID", "local")
+    # unique name per render: GitHub Pages caches a path for 10 min, so a re-render under the same name would serve the old film
+    f.write(f"RUN_KEY={run_key}\nFILE={run_key}-{ver}.mp4\nCALLBACK={cb}\n")
 print(f"RUN_KEY={run_key} clips={n} photos={k}")
