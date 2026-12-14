@@ -13,7 +13,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: render-castlist
+  # one queue per language: EN and ES are dispatched seconds apart, and a shared
+  # group let the second dispatch cancel the still-pending first one (E03 EN, 2026-12-08)
+  group: render-castlist-${{ github.event.client_payload.lang || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -89,3 +91,18 @@ jobs:
         run: |
           curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
             -d "{\"action\":\"castlist_rendered\",\"episode\":\"$EPISODE\",\"lang\":\"$LANG_CODE\",\"run_key\":\"$RUN_KEY\",\"status\":\"failed\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
+
+      # Render-only motion test: for episodes listed in scripts/motion-test.txt, also render the
+      # ShotCraft motion pack to docs/renders/test/. Never sent to the callback, never published.
+      - name: Motion test (optional)
+        if: success()
+        continue-on-error: true
+        run: |
+          grep -qxF "$EPISODE" scripts/motion-test.txt 2>/dev/null || { echo "no motion test for $EPISODE"; exit 0; }
+          node -e 'const f=require("fs");const p=JSON.parse(f.readFileSync("props.json"));p.motion="shotcraft";f.writeFileSync("props-test.json",JSON.stringify(p))'
+          npx remotion render src/index.ts CastList out/test-raw.mp4 --props=props-test.json --codec=h264 --crf=23
+          python3 scripts/add_sfx.py out/test-raw.mp4 out/test-sfx.mov "$CUTS" castlist || cp out/test-raw.mp4 out/test-sfx.mov
+          mkdir -p docs/renders/test
+          ffmpeg -loglevel error -y -i out/test-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/test/${RUN_KEY}-shotcraft.mp4"
+          git add "docs/renders/test/${RUN_KEY}-shotcraft.mp4"
+          git commit -qm "motion test: $RUN_KEY" && git pull --rebase -X theirs -q && git push -q

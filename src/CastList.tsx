@@ -1,6 +1,7 @@
 import React from "react";
 import {
   AbsoluteFill,
+  Easing,
   Audio,
   OffthreadVideo,
   Sequence,
@@ -33,6 +34,7 @@ export type CastListProps = {
   voSec: number; // voice length incl. tail
   clipSec: number; // native clip length (Luma 5 s)
   bed?: string;
+  motion?: "classic" | "shotcraft"; // "shotcraft" = test motion pack (ShotCraft recipes, Apache-2.0, re-implemented)
 };
 
 const FPS = 30;
@@ -54,7 +56,7 @@ export const castTimeline = (p: CastListProps) => {
 const outline = (px: number) =>
   `${px}px ${px}px 0 #000, -${px}px ${px}px 0 #000, ${px}px -${px}px 0 #000, -${px}px -${px}px 0 #000, 0 ${px * 2}px ${px * 3}px rgba(0,0,0,.45)`;
 
-const Clip: React.FC<{ src: string; len: number; clipSec: number }> = ({ src, len, clipSec }) => {
+const Clip: React.FC<{ src: string; len: number; clipSec: number; whip?: { in: boolean; out: boolean } }> = ({ src, len, clipSec, whip }) => {
   const frame = useCurrentFrame();
   // stretch or squeeze the clip to fill the scene, within limits that still look natural
   const rate = Math.min(1.35, Math.max(0.6, (clipSec * FPS) / len));
@@ -62,8 +64,17 @@ const Clip: React.FC<{ src: string; len: number; clipSec: number }> = ({ src, le
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
+  let style: React.CSSProperties = { opacity: fade };
+  if (whip) {
+    // ShotCraft "whip-pan, hard brake": fast blurred travel, then a long soft settle.
+    const pIn = whip.in ? Easing.out(Easing.exp)(Math.min(1, frame / XF)) : 1;
+    const pOut = whip.out ? Easing.in(Easing.cubic)(Math.max(0, (frame - (len - XF)) / XF)) : 0;
+    const x = (1 - pIn) * 100 - pOut * 100;
+    const blur = (1 - pIn) * 28 + pOut * 28;
+    style = { transform: `translateX(${x}%)`, filter: blur > 0.5 ? `blur(${blur}px)` : undefined };
+  }
   return (
-    <AbsoluteFill style={{ opacity: fade }}>
+    <AbsoluteFill style={style}>
       <OffthreadVideo
         src={staticFile(src)}
         muted
@@ -174,15 +185,134 @@ const Cover: React.FC<{ title: string; subline: string }> = ({ title, subline })
   );
 };
 
+// ---------- ShotCraft motion pack (test) ----------
+// Recipes re-implemented from video-shotcraft (Apache-2.0): blur-slide (titles/labels),
+// letter-drop-physics (closing question), karaoke-fill-sync (subtitles), whip-pan transitions.
+
+const wordP = (frame: number, start: number, dur: number) =>
+  Easing.out(Easing.poly(5))(Math.min(1, Math.max(0, (frame - start) / dur)));
+
+const BlurWords: React.FC<{ text: string; start: number; stagger: number; dur: number; dy: number; blur: number; style: React.CSSProperties }> = ({ text, start, stagger, dur, dy, blur, style }) => {
+  const frame = useCurrentFrame();
+  return (
+    <span style={{ ...style, display: "inline-flex", flexWrap: "wrap", justifyContent: "center", columnGap: "0.28em" }}>
+      {text.split(" ").map((w, i) => {
+        const p = wordP(frame, start + i * stagger, dur);
+        return (
+          <span key={i} style={{ display: "inline-block", opacity: p, transform: `translateY(${(1 - p) * dy}px)`, filter: p < 0.99 ? `blur(${(1 - p) * blur}px)` : undefined }}>
+            {w}
+          </span>
+        );
+      })}
+    </span>
+  );
+};
+
+const LabelSC: React.FC<{ text: string }> = ({ text }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  if (!text) return null;
+  const m = text.match(/^(\d+\.)\s+(.*)$/);
+  const num = m ? m[1] : "";
+  const name = m ? m[2] : text;
+  const size = name.length > 30 ? 52 : 60;
+  const base: React.CSSProperties = { fontFamily: SANS, fontWeight: 900, letterSpacing: 1, lineHeight: 1.15, color: "#FFE14D", textShadow: outline(4) };
+  if (!num) {
+    // closing question: letter-drop-physics (letters fall, bounce, land crooked, then stand up together)
+    const chars = [...name];
+    const n = chars.length;
+    const settle = interpolate(frame, [44, 50], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+    return (
+      <div style={{ position: "absolute", top: 250, left: 40, right: 40, textAlign: "center" }}>
+        <span style={{ ...base, fontSize: 76 }}>
+          {chars.map((c, i) => {
+            const t0 = 3 + 24 * (1 - Math.pow(1 - i / Math.max(1, n - 1), 1.5));
+            const t = frame - t0;
+            let y = -700;
+            if (t >= 0 && t < 10) y = -700 + 700 * (t / 10) ** 2;
+            else if (t >= 10) { const u = Math.min(1, (t - 10) / 8); y = -60 * 4 * u * (1 - u) * Math.exp(-(t - 10) / 12); }
+            const seed = Math.sin((i + 1) * 12.9898) * 43758.5453;
+            const rot = t >= 10 ? (seed - Math.floor(seed) - 0.5) * 12 * settle : 0;
+            return (
+              <span key={i} style={{ display: "inline-block", whiteSpace: "pre", opacity: t >= 0 ? 1 : 0, transform: `translateY(${y}px) rotate(${rot}deg) scale(${1 + 0.06 * settle * (frame > 44 ? 1 : 0)})` }}>
+                {c}
+              </span>
+            );
+          })}
+        </span>
+      </div>
+    );
+  }
+  // number slams in with overshoot, then the name blur-slides in word by word
+  const s = spring({ frame: frame - 2, fps, config: { damping: 9, stiffness: 180 } });
+  return (
+    <div style={{ position: "absolute", top: 230, left: 60, right: 60, textAlign: "center" }}>
+      <div style={{ ...base, fontSize: 120, lineHeight: 1, transform: `scale(${0.3 + 0.7 * s})`, opacity: Math.min(1, s * 1.5) }}>{num.replace(".", "")}</div>
+      <BlurWords text={name} start={6} stagger={3} dur={14} dy={34} blur={14} style={{ ...base, fontSize: size }} />
+    </div>
+  );
+};
+
+const SubtitleSC: React.FC<{ text: string; len: number }> = ({ text, len }) => {
+  const frame = useCurrentFrame();
+  if (!text) return null;
+  // karaoke-fill-sync: words light up as they are spoken (timing spread by word length)
+  const o = interpolate(frame, [XF, XF + 6, len - XF - 4, len - XF], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const words = text.split(" ");
+  const total = words.reduce((a, w) => a + w.length + 1, 0);
+  const t0 = XF / 2 + 2;
+  const span = Math.max(FPS, len - XF - 14 - t0);
+  let acc = 0;
+  return (
+    <div style={{ position: "absolute", bottom: 470, left: 90, right: 90, textAlign: "center", opacity: o, fontFamily: SANS, fontWeight: 800, fontSize: 50, lineHeight: 1.25, textShadow: outline(3) }}>
+      {words.map((w, i) => {
+        const a = t0 + (acc / total) * span;
+        acc += w.length + 1;
+        const b = t0 + (acc / total) * span;
+        const active = frame >= a && frame < b;
+        const done = frame >= b;
+        const pop = active ? 1 + 0.08 * Math.sin(Math.min(1, (frame - a) / 5) * Math.PI) : 1;
+        return (
+          <span key={i} style={{ display: "inline-block", marginRight: "0.28em", color: active ? "#FFE14D" : "#fff", opacity: done || active ? 1 : 0.45, transform: `scale(${pop})` }}>
+            {w}
+          </span>
+        );
+      })}
+    </div>
+  );
+};
+
+const CoverSC: React.FC<{ title: string; subline: string }> = ({ title, subline }) => {
+  const base: React.CSSProperties = { fontFamily: SANS, textShadow: outline(6) };
+  return (
+    <div style={{ position: "absolute", top: 210, left: 50, right: 50, textAlign: "center" }}>
+      <BlurWords text={title.toUpperCase()} start={0} stagger={3} dur={14} dy={60} blur={18} style={{ ...base, fontWeight: 900, fontSize: title.length > 40 ? 88 : 100, lineHeight: 1.02, color: "#fff" }} />
+      <div style={{ marginTop: 22 }}>
+        <BlurWords text={subline} start={14} stagger={2} dur={12} dy={24} blur={9} style={{ ...base, fontWeight: 800, fontSize: 54, color: "#FFE14D", textShadow: outline(4) }} />
+      </div>
+    </div>
+  );
+};
+
 export const CastList: React.FC<CastListProps> = (p) => {
   const t = castTimeline(p);
+  const sc = p.motion === "shotcraft";
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       {t.scenes.map((s, i) => (
         <Sequence key={i} from={s.from} durationInFrames={s.len}>
-          <Clip src={s.clip} len={s.len} clipSec={p.clipSec} />
-          {i === 0 ? <Cover title={p.title} subline={p.subline} /> : <Label text={s.label} />}
-          {i > 0 && <Subtitle text={s.sub} len={s.len} />}
+          <Clip src={s.clip} len={s.len} clipSec={p.clipSec} whip={sc ? { in: i > 0, out: i < t.scenes.length - 1 } : undefined} />
+          {sc ? (
+            <>
+              {i === 0 ? <CoverSC title={p.title} subline={p.subline} /> : <LabelSC text={s.label} />}
+              {i > 0 && <SubtitleSC text={s.sub} len={s.len} />}
+            </>
+          ) : (
+            <>
+              {i === 0 ? <Cover title={p.title} subline={p.subline} /> : <Label text={s.label} />}
+              {i > 0 && <Subtitle text={s.sub} len={s.len} />}
+            </>
+          )}
         </Sequence>
       ))}
       <Sequence from={t.cover}>
