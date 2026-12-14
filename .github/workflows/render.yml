@@ -44,7 +44,7 @@ jobs:
         run: node scripts/prepare.mjs
 
       - name: Music bed
-        run: python3 scripts/make_bed.py public/bed.wav "$FRAMES" "$CUTS"
+        run: python3 scripts/make_bed.py public/bed.wav "$FRAMES" "$CUTS" sync
 
       - name: Render
         run: npx remotion render src/index.ts BriefExplainer out/raw.mp4 --props=props.json --codec=h264 --crf=23
