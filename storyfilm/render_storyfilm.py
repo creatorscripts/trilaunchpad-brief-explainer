@@ -48,6 +48,14 @@ def wrap(text, width=30):
     return lines
 
 
+def music_beats(path):
+    """Beat times (s) of one pass of the music track, and the track length."""
+    import librosa
+    y, sr = librosa.load(path, sr=22050, mono=True)
+    _, fr = librosa.beat.beat_track(y=y, sr=sr)
+    return [float(b) for b in librosa.frames_to_time(fr, sr=sr)], len(y) / sr
+
+
 def main():
     m = json.load(open(os.path.join(WD, "manifest.json")))
     al = m["alignment"]
@@ -115,6 +123,40 @@ def main():
                 photo_i += 1
             else:
                 raise SystemExit("No clips and no photos")
+    music_offset = 0.0
+    if os.environ.get("BEAT_SYNC") == "1" or m.get("beat_sync"):
+        # librosa beat-sync: move every picture change (and the end card) to the nearest beat of the
+        # music track, so the crossfade lands on the beat. Voice timing is never moved.
+        base, L = music_beats(os.path.join(HERE, "music", f"{m.get('music', 'rise')}.mp3"))
+        # If the track has a quiet intro (first beat later than 4 s), start the music so its first
+        # beat (the drop) lands on the climax picture change. Otherwise start it from the top.
+        hero_k = next((k for k, sh in enumerate(shots) if sh[4] == "slow"), None)
+        if base and base[0] > 4 and hero_k:
+            # >0: start the track later (short silence first); <0: start it part-way in
+            music_offset = (base[0] - (shots[hero_k][2] + X / 2))
+        beats = [b - music_offset + k * L for k in range(-1, int((total + 10) / L) + 2) for b in base]
+        beats = [b for b in beats if b >= 0] or [0.0]
+        MAXSHIFT, MINSHOT = 0.4, 1.2
+        moved = []
+        for k in range(len(shots)):
+            b = shots[k][3]
+            want = min(beats, key=lambda x: abs((x - X / 2) - b)) - X / 2
+            # only move to a beat that is close; music with no beat nearby (ambient intro) stays as is
+            nb = want if abs(want - b) <= MAXSHIFT else b
+            lo = shots[k][2] + MINSHOT
+            hi = (shots[k + 1][3] - MINSHOT) if k + 1 < len(shots) else nb
+            nb = max(lo, min(hi, nb))
+            off = lambda t: round(abs(min(beats, key=lambda x: abs(x - (t + X / 2))) - (t + X / 2)) * 1000)
+            moved.append((off(b), off(nb)))
+            shots[k] = (shots[k][0], shots[k][1], shots[k][2], nb, shots[k][4])
+            if k + 1 < len(shots):
+                nk = shots[k + 1]
+                shots[k + 1] = (nk[0], nk[1], nb, nk[3], nk[4])
+        delta = shots[-1][3] - card_start
+        card_start += delta
+        film[-1] += delta
+        total += delta
+        print(json.dumps({"beat_sync": True, "music_offset_s": round(music_offset, 2), "cut_to_beat_ms_before_after": moved}))
     last_photo = hero if hero is not None else None
     shots.append(("end", last_photo, card_start, total, None))
 
@@ -241,8 +283,12 @@ def main():
         labs.append(f"[vo{k}]")
     fc.append(f"{''.join(labs)}amix=inputs={len(labs)}:normalize=0,apad=whole_dur={total:.2f},volume=1.15[vo]")
     fc.append("[vo]asplit=2[vo1][vosc]")
-    fc.append(f"[{ai + 1}:a]atrim=0:{total:.2f},asetpts=PTS-STARTPTS,volume=0.55,"
-              f"afade=t=out:st={total - 2.5:.2f}:d=2.5[mu]")
+    if music_offset >= 0:  # start part-way into the track
+        mu_in = f"atrim={music_offset:.3f}:{music_offset + total:.2f},asetpts=PTS-STARTPTS,afade=t=in:d={0.8 if music_offset else 0.01}"
+    else:  # hold the track back so its drop lands later
+        dl = int(-music_offset * 1000)
+        mu_in = f"atrim=0:{total + music_offset:.2f},asetpts=PTS-STARTPTS,adelay={dl}|{dl},apad=whole_dur={total:.2f}"
+    fc.append(f"[{ai + 1}:a]{mu_in},volume=0.55,afade=t=out:st={total - 2.5:.2f}:d=2.5[mu]")
     fc.append("[mu][vosc]sidechaincompress=threshold=0.03:ratio=6:attack=30:release=450[duck]")
     fc.append(f"[vo1][duck]amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,atrim=0:{total:.2f}[a]")
     with open(os.path.join(WD, "fc.txt"), "w") as f:
