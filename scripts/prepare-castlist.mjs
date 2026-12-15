@@ -41,6 +41,7 @@ for (let i = 0; i < clips.length; i++) await download(clips[i], `public/clip-${i
 props.vo = "vo.mp3";
 props.bed = "bed.wav";
 props.lang = lang;
+props.motion = "shotcraft"; // ShotCraft motion pack, live from 2026-12-14 (remove this line to go back to classic)
 props.scenes = props.scenes.map((s, i) => ({ ...s, clip: `clip-${i}.mp4` }));
 fs.writeFileSync("props.json", JSON.stringify(props, null, 2));
 
