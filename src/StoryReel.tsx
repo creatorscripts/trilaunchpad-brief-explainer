@@ -29,6 +29,7 @@ export type StoryScene = {
   line: string; // on-screen keyword line
   state: PresenterState;
   talk?: string; // talking presenter clip (used when state = full)
+  words?: { w: string; s: number; e: number }[]; // spoken words with times (s) in this scene's audio; enables karaoke subtitles
 };
 export type StoryReelProps = {
   title: string;
@@ -37,6 +38,7 @@ export type StoryReelProps = {
   side: "R" | "L";
   titleSec: number;
   bed?: string;
+  subs?: boolean; // word-by-word subtitles from scenes[].words (ShotCraft karaoke-fill, re-implemented)
 };
 
 const FPS = 30;
@@ -200,6 +202,43 @@ const Keyword: React.FC<{ text: string; state: PresenterState; delay: number }> 
   );
 };
 
+// Karaoke subtitles: short phrase on screen, each word lights up as it is spoken.
+const Karaoke: React.FC<{ words: { w: string; s: number; e: number }[] }> = ({ words }) => {
+  const f = useCurrentFrame();
+  const t = f / FPS;
+  if (!words.length) return null;
+  // chunks of up to 4 words / ~22 chars, broken at pauses
+  const chunks: { w: string; s: number; e: number }[][] = [];
+  let cur: { w: string; s: number; e: number }[] = [];
+  words.forEach((w, i) => {
+    const len = cur.reduce((a, x) => a + x.w.length + 1, 0);
+    const pause = i > 0 && w.s - words[i - 1].e > 0.35;
+    if (cur.length && (cur.length >= 4 || len + w.w.length > 22 || pause)) { chunks.push(cur); cur = []; }
+    cur.push(w);
+  });
+  if (cur.length) chunks.push(cur);
+  const ci = chunks.findIndex((c, k) => t < (k + 1 < chunks.length ? chunks[k + 1][0].s : c[c.length - 1].e + 0.4));
+  if (ci < 0) return null;
+  const c = chunks[ci];
+  const inP = Math.min(1, (t - c[0].s + 0.05) / 0.12);
+  if (inP <= 0) return null;
+  return (
+    <div style={{ position: "absolute", bottom: 300, left: 70, right: 70, textAlign: "center", opacity: inP, transform: `translateY(${(1 - inP) * 14}px)` }}>
+      {c.map((w, i) => {
+        const active = t >= w.s && t < w.e + 0.05;
+        const done = t >= w.e + 0.05;
+        const pop = active ? 1 + 0.1 * Math.sin(Math.min(1, (t - w.s) / 0.15) * Math.PI) : 1;
+        return (
+          <span key={i} style={{ display: "inline-block", margin: "0 9px", fontFamily: SANS, fontWeight: 900, fontSize: 62, lineHeight: 1.2,
+            color: active ? "#FFE14D" : "#fff", opacity: active || done ? 1 : 0.5, textShadow: outline(4), transform: `scale(${pop})` }}>
+            {w.w}
+          </span>
+        );
+      })}
+    </div>
+  );
+};
+
 export const StoryReel: React.FC<StoryReelProps> = (p) => {
   const t = storyTimeline(p);
   const titleOut = Math.round(p.titleSec * FPS);
@@ -219,6 +258,7 @@ export const StoryReel: React.FC<StoryReelProps> = (p) => {
             )}
             <Presenter prev={prev} state={s.state} src={src} side={p.side} len={s.len} />
             <Keyword text={s.line} state={s.state} delay={delay} />
+            {p.subs && s.words ? <Karaoke words={s.words} /> : null}
             <Audio src={staticFile(s.audio)} />
           </Sequence>
         );

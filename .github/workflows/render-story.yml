@@ -84,3 +84,22 @@ jobs:
         run: |
           curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
             -d "{\"status\":\"finished\",\"type\":\"video\",\"video_url\":\"$VIDEO_URL\",\"passthrough\":\"$PASSTHROUGH\",\"renderer\":\"remotion-story\"}"
+
+      # Render-only upgrade test: when scripts/story-test-next.txt holds "1", the next reel is also rendered
+      # with beat-synced music + karaoke subtitles to docs/renders/story/test/. Never sent on, never published.
+      # The flag clears itself after one test.
+      - name: Upgrade test (optional)
+        if: success()
+        continue-on-error: true
+        run: |
+          [ "$(cat scripts/story-test-next.txt 2>/dev/null)" = "1" ] || { echo "no test requested"; exit 0; }
+          pip install -q faster-whisper
+          python3 scripts/transcribe_words.py props.json props-test.json
+          python3 scripts/make_bed.py public/bed.wav "$FRAMES" "$CUTS" sync
+          npx remotion render src/index.ts StoryReel out/test-raw.mp4 --props=props-test.json --codec=h264 --crf=23 --concurrency=4
+          python3 scripts/add_sfx.py out/test-raw.mp4 out/test-sfx.mov "$CUTS" castlist || cp out/test-raw.mp4 out/test-sfx.mov
+          mkdir -p docs/renders/story/test
+          ffmpeg -loglevel error -y -i out/test-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/story/test/$FILE"
+          echo 0 > scripts/story-test-next.txt
+          git add "docs/renders/story/test/$FILE" scripts/story-test-next.txt
+          git commit -qm "story upgrade test: $RUN_KEY" && git pull --rebase -X theirs -q && git push -q
