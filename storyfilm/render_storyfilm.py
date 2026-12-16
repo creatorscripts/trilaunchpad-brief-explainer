@@ -56,6 +56,28 @@ def music_beats(path):
     return [float(b) for b in librosa.frames_to_time(fr, sr=sr)], len(y) / sr
 
 
+def vo_envelope(path, sr=16000, hop=0.01):
+    """10 ms RMS envelope of the voice track ([] if it cannot be read)."""
+    try:
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-ac", "1", "-ar", str(sr), "-f", "s16le", "-"],
+                             capture_output=True, check=True).stdout
+    except Exception:
+        return []
+    import array
+    a = array.array("h", raw)
+    n = int(sr * hop)
+    return [(sum(x * x for x in a[i:i + n]) / n) ** 0.5 for i in range(0, len(a) - n, n)]
+
+
+def quietest(env, t0, t1, hop=0.01):
+    """Time (s) of the quietest 10 ms frame between t0 and t1."""
+    i0, i1 = max(0, int(t0 / hop)), min(len(env) - 1, int(t1 / hop))
+    if i1 <= i0:
+        return (t0 + t1) / 2
+    k = min(range(i0, i1 + 1), key=lambda i: env[i])
+    return k * hop + hop / 2
+
+
 def main():
     m = json.load(open(os.path.join(WD, "manifest.json")))
     al = m["alignment"]
@@ -78,7 +100,17 @@ def main():
     segs = m["segments"]
     if len(offs) != len(segs) + 1:
         raise SystemExit(f"offsets ({len(offs)}) must be segments ({len(segs)}) + 1 (end line)")
-    vo_src = [(max(0.0, t_first(a, b) - 0.05), t_last(a, b) + 0.12) for a, b in offs]
+    vo_src = [[max(0.0, t_first(a, b) - 0.05), t_last(a, b) + 0.12] for a, b in offs]
+    # Neighbouring sentences in the TTS are often < 0.17 s apart, so the padded cuts overlapped: the tail of
+    # piece k carried the first sound of piece k+1, which then played again when k+1 started ("repeated
+    # first letter"). Cut each join at the quietest 10 ms of the real voice track between the two sentences.
+    env = vo_envelope(os.path.join(WD, "vo.mp3"))
+    for k in range(len(vo_src) - 1):
+        e_k = t_last(*offs[k]); s_n = t_first(*offs[k + 1])
+        cut = quietest(env, e_k - 0.03, s_n + 0.02) if env else (e_k + s_n) / 2
+        vo_src[k][1] = min(vo_src[k][1], cut)
+        vo_src[k + 1][0] = max(vo_src[k + 1][0], cut)
+    vo_src = [tuple(v) for v in vo_src]
 
     # film timeline for each spoken piece
     film = []
