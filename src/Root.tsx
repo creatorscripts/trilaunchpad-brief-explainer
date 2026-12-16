@@ -5,6 +5,7 @@ import { CastList, castTimeline } from "./CastList";
 import props from "../sample-props.json";
 import castProps from "../sample-castlist.json";
 import { StoryReel, storyTimeline } from "./StoryReel";
+import { BriefKallaway } from "./Kallaway";
 import storyProps from "../sample-story.json";
 
 export const Root: React.FC = () => (
@@ -12,6 +13,16 @@ export const Root: React.FC = () => (
     <Composition
       id="BriefExplainer"
       component={BriefExplainer as any}
+      durationInFrames={timeline(props as any).total}
+      calculateMetadata={({ props: p }) => ({ durationInFrames: timeline(p as any).total })}
+      fps={30}
+      width={1080}
+      height={1920}
+      defaultProps={props as any}
+    />
+    <Composition
+      id="BriefKallaway"
+      component={BriefKallaway as any}
       durationInFrames={timeline(props as any).total}
       calculateMetadata={({ props: p }) => ({ durationInFrames: timeline(p as any).total })}
       fps={30}

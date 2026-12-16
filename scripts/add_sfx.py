@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Add a light sound-effects layer (earshot sound bank, made in code) at the scene cuts.
 
-usage: add_sfx.py in.mp4 out.mp4 CUTS_csv_frames preset   (preset: brief | castlist)
+usage: add_sfx.py in.mp4 out.mp4 CUTS_csv_frames preset [beats.txt]   (preset: brief | castlist)
+beats.txt (optional, Kallaway style): seconds, one per line; each gets a soft UI pop.
 Writes out.mp4 with the video copied and the audio = original + effects (no loudness pass:
 the workflow's loudnorm step runs after this). Exits non-zero on any problem; the workflow
 then falls back to the plain render, so a reel is never blocked by this step.
@@ -44,6 +45,18 @@ for i, t in enumerate(cuts):
     else:
         group = P["mid"][(i - 1) % len(P["mid"])]
     cues += [(t + off, sid, w) for sid, w, off in group]
+
+# Kallaway style: a soft pop on every on-screen element beat (cue sheet), kept well under the voice
+if len(sys.argv) > 5 and os.path.exists(sys.argv[5]):
+    pops = ["ui_pop/soft", "ui_pop/blip", "drip/plink"]
+    cut_times = [t for t, _s, _w in cues]
+    beats = [float(x) for x in open(sys.argv[5]).read().split() if x.strip()]
+    n = 0
+    for b in beats:
+        if all(abs(b - c) > 0.3 for c in cut_times):
+            cues.append((b, pops[n % len(pops)], 0.14))
+            n += 1
+    print(f"sfx: +{n} beat pops")
 
 tmp = tempfile.mkdtemp()
 cache, inputs, filters = {}, ["-i", src], []

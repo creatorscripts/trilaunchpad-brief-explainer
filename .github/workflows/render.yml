@@ -19,9 +19,12 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       PAGES_BASE: https://creatorscripts.github.io/trilaunchpad-brief-explainer
+      # Kallaway A/B test (spec claude/brief-explainer-kallaway-spec-2026-12-16.md): also render the
+      # kallaway style as <run_key>-k.mp4 and send both to the Cliq card. Set to "0" to stop.
+      AB_TEST: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -78,11 +81,57 @@ jobs:
           echo "VIDEO_URL=$URL" >> "$GITHUB_ENV"
           [ "$code" = "200" ]
 
+      # ---- Kallaway variant (B). Never blocks the normal reel (A): every step may fail. ----
+      - name: "B: word beats + presenter"
+        if: env.AB_TEST == '1'
+        continue-on-error: true
+        run: |
+          pip install -q faster-whisper opencv-python-headless
+          python3 scripts/brief_beats.py props.json props-k.json public/beats.txt
+          ANIMAL=$(python3 -c "import json;print(json.load(open('props-k.json'))['presenterAnimal'])")
+          B=https://d8j0ntlcm91z4.cloudfront.net/user_3DlwSy3fc8HPNZQkMqXuB92NJR8
+          case "$ANIMAL" in
+            dolphin) L=hf_20261107_024835_06f23978-a539-4e52-8719-7d86121b6d11.mp4 ;;
+            falcon) L=hf_20261107_024835_29235546-21d3-4b10-bcaf-7dc6269b52f5.mp4 ;;
+            greyhound) L=hf_20261107_024835_d31e8b83-e6b1-4a30-8fcb-493a473b35ea.mp4 ;;
+            *) L=hf_20261107_024836_fbdd5d97-95f8-4c62-91b3-ae860ee7b929.mp4 ;;
+          esac
+          curl -sfL -o public/loop.mp4 "$B/$L" || python3 -c "import json;p=json.load(open('props-k.json'));p.pop('presenter',None);json.dump(p,open('props-k.json','w'))"
+          echo "RATE_A=$(python3 scripts/change_rate.py docs/renders/$FILE)" >> "$GITHUB_ENV"
+
+      - name: "B: render kallaway"
+        if: env.AB_TEST == '1'
+        continue-on-error: true
+        run: |
+          [ -s props-k.json ] || exit 1
+          npx remotion render src/index.ts BriefKallaway out/rawk.mp4 --props=props-k.json --codec=h264 --crf=23
+          python3 scripts/add_sfx.py out/rawk.mp4 out/sfxk.mov "$CUTS" brief public/beats.txt || echo "B: sfx skipped"
+
+      - name: "B: loudness, publish, wait"
+        if: env.AB_TEST == '1'
+        continue-on-error: true
+        run: |
+          [ -s out/rawk.mp4 ] || exit 1
+          FILE_B="${RUN_KEY}-k.mp4"
+          SRC=out/rawk.mp4; [ -s out/sfxk.mov ] && SRC=out/sfxk.mov
+          ffmpeg -loglevel error -y -i "$SRC" -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/$FILE_B"
+          echo "RATE_B=$(python3 scripts/change_rate.py docs/renders/$FILE_B)" >> "$GITHUB_ENV"
+          git add "docs/renders/$FILE_B"
+          git diff --cached --quiet || git commit -m "render: $RUN_KEY (kallaway B)"
+          git pull --rebase -X theirs -q && git push -q
+          URL="$PAGES_BASE/renders/$FILE_B"
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL")
+            [ "$code" = "200" ] && break
+            sleep 10
+          done
+          [ "$code" = "200" ] && echo "VIDEO_URL_B=$URL" >> "$GITHUB_ENV"
+
       - name: Callback (success)
         if: success() && env.CALLBACK != ''
         run: |
           curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
-            -d "{\"action\":\"rendered\",\"run_key\":\"$RUN_KEY\",\"status\":\"rendered\",\"video_url\":\"$VIDEO_URL\",\"bytes\":$BYTES,\"duration\":$DURATION,\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
+            -d "{\"action\":\"rendered\",\"run_key\":\"$RUN_KEY\",\"status\":\"rendered\",\"video_url\":\"$VIDEO_URL\",\"bytes\":$BYTES,\"duration\":$DURATION,\"video_url_b\":\"${VIDEO_URL_B:-}\",\"rate_a\":\"${RATE_A:-}\",\"rate_b\":\"${RATE_B:-}\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
 
       - name: Callback (failure)
         if: failure() && env.CALLBACK != ''
