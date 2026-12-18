@@ -67,7 +67,13 @@ jobs:
           git add "docs/renders/$FILE"
           bash scripts/prune-renders.sh
           git diff --cached --quiet || git commit -m "castlist render: $RUN_KEY"
-          git pull --rebase -X theirs -q && git push -q
+          # EN and ES render in parallel and can push at the same moment (E04 ES, 2026-12-15):
+          # retry the pull+push instead of failing on "cannot lock ref"
+          for i in 1 2 3 4 5; do
+            git pull --rebase -X theirs -q && git push -q && break
+            [ "$i" = 5 ] && exit 1
+            echo "push attempt $i failed, retrying"; sleep $((i * 5 + RANDOM % 5))
+          done
 
       - name: Wait for GitHub Pages
         run: |
