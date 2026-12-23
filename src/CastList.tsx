@@ -22,6 +22,7 @@ export type CastScene = {
   clip: string; // file in public/ (clip-0.mp4 …)
   label: string; // top label, e.g. "1. THE TOWEL TERRITORY CLAIMER" ("" = none)
   sub: string; // bottom subtitle = the spoken line ("" = none)
+  words?: [string, number, number][]; // spoken words with start/end in voice seconds (from the ElevenLabs timestamps)
 };
 export type CastListProps = {
   lang: string;
@@ -34,6 +35,7 @@ export type CastListProps = {
   voSec: number; // voice length incl. tail
   clipSec: number; // native clip length (Luma 5 s)
   bed?: string;
+  captions?: "chunks"; // "chunks" = 1-4 words at a time in a box, on the voice (single-character episodes)
   motion?: "classic" | "shotcraft"; // "shotcraft" = test motion pack (ShotCraft recipes, Apache-2.0, re-implemented)
 };
 
@@ -208,7 +210,7 @@ const BlurWords: React.FC<{ text: string; start: number; stagger: number; dur: n
   );
 };
 
-const LabelSC: React.FC<{ text: string }> = ({ text }) => {
+const LabelSC: React.FC<{ text: string; top?: number }> = ({ text, top = 250 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   if (!text) return null;
@@ -223,7 +225,7 @@ const LabelSC: React.FC<{ text: string }> = ({ text }) => {
     const n = chars.length;
     const settle = interpolate(frame, [44, 50], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
     return (
-      <div style={{ position: "absolute", top: 250, left: 40, right: 40, textAlign: "center" }}>
+      <div style={{ position: "absolute", top, left: 40, right: 40, textAlign: "center" }}>
         <span style={{ ...base, fontSize: 76 }}>
           {chars.map((c, i) => {
             const t0 = 3 + 24 * (1 - Math.pow(1 - i / Math.max(1, n - 1), 1.5));
@@ -282,6 +284,60 @@ const SubtitleSC: React.FC<{ text: string; len: number }> = ({ text, len }) => {
   );
 };
 
+// ---------- Chunk captions (single-character "roast" episodes) ----------
+// 1-4 words at a time, shown only when spoken, so the punch line cannot be read early.
+// A sentence always ends its chunk; the box disappears in the pauses.
+
+type Chunk = { text: string; s: number; e: number; end: boolean };
+
+const estimateWords = (text: string, from: number, to: number): [string, number, number][] => {
+  const words = text.split(/\s+/).filter(Boolean);
+  const total = words.reduce((a, w) => a + w.length + 1, 0) || 1;
+  let acc = 0;
+  return words.map((w) => {
+    const a = from + (acc / total) * (to - from);
+    acc += w.length + 1;
+    return [w, a, from + (acc / total) * (to - from)];
+  });
+};
+
+export const buildChunks = (words: [string, number, number][]): Chunk[] => {
+  const out: Chunk[] = [];
+  let cur: [string, number, number][] = [];
+  const flush = (end: boolean) => {
+    if (cur.length) out.push({ text: cur.map((w) => w[0]).join(" "), s: cur[0][1], e: cur[cur.length - 1][2], end });
+    cur = [];
+  };
+  for (const w of words) {
+    if (cur.length && (cur.length >= 4 || [...cur.map((x) => x[0]), w[0]].join(" ").length > 20)) flush(false);
+    cur.push(w);
+    if (/[.!?…:;][”"’')]*$/.test(w[0])) flush(true);
+    else if (/,$/.test(w[0]) && cur.length > 1) flush(false);
+  }
+  flush(true);
+  return out;
+};
+
+const ChunkCaptions: React.FC<{ chunks: Chunk[]; startSec: number }> = ({ chunks, startSec }) => {
+  const frame = useCurrentFrame();
+  const t = startSec + frame / FPS;
+  const LEAD = 0.05; // appear a hair before the word, never earlier
+  let i = -1;
+  for (let k = 0; k < chunks.length; k++) if (t >= chunks[k].s - LEAD) i = k;
+  if (i < 0) return null;
+  const c = chunks[i];
+  if (t > c.e + (c.end ? 0.12 : 0.3)) return null;
+  const p = Math.min(1, (t - (c.s - LEAD)) / 0.1);
+  const size = c.text.length > 16 ? 66 : 78;
+  return (
+    <div style={{ position: "absolute", top: 1130, left: 50, right: 50, height: 150, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ backgroundColor: "#FFF4B8", color: "#14110A", borderRadius: 16, padding: "18px 32px 20px", fontFamily: SANS, fontWeight: 900, fontSize: size, lineHeight: 1.05, textTransform: "uppercase", whiteSpace: "nowrap", transform: `scale(${0.92 + 0.08 * Easing.out(Easing.cubic)(p)})` }}>
+        {c.text}
+      </div>
+    </div>
+  );
+};
+
 const CoverSC: React.FC<{ title: string; subline: string }> = ({ title, subline }) => {
   const base: React.CSSProperties = { fontFamily: SANS, textShadow: outline(6) };
   return (
@@ -297,12 +353,33 @@ const CoverSC: React.FC<{ title: string; subline: string }> = ({ title, subline 
 export const CastList: React.FC<CastListProps> = (p) => {
   const t = castTimeline(p);
   const sc = p.motion === "shotcraft";
+  const chunked = p.captions === "chunks";
   return (
     <AbsoluteFill style={{ backgroundColor: "#000" }}>
       {t.scenes.map((s, i) => (
         <Sequence key={i} from={s.from} durationInFrames={s.len}>
           <Clip src={s.clip} len={s.len} clipSec={p.clipSec} whip={sc ? { in: i > 0, out: i < t.scenes.length - 1 } : undefined} />
-          {sc ? (
+          {chunked && i > 0 ? (
+            (() => {
+              const startSec = (s.from - t.cover) / FPS; // voice time at the scene's first frame
+              const from = i > 1 ? p.cuts[i - 2] : 0;
+              const to = i - 1 < p.cuts.length ? p.cuts[i - 1] : p.voSec - 1.6;
+              const chunks = buildChunks(s.words && s.words.length ? s.words : estimateWords(s.sub, from + 0.15, to - 0.15));
+              // the closing question drops in below the caption, after the verdict (the first two sentences)
+              const ends = chunks.filter((c) => c.end);
+              const at = ends.length > 2 ? ends[1].e : from;
+              return (
+                <>
+                  <ChunkCaptions chunks={chunks} startSec={startSec} />
+                  {s.label ? (
+                    <Sequence from={Math.max(0, Math.round((at - startSec) * FPS))} layout="none">
+                      <LabelSC text={s.label} top={1330} />
+                    </Sequence>
+                  ) : null}
+                </>
+              );
+            })()
+          ) : sc ? (
             <>
               {i === 0 ? <CoverSC title={p.title} subline={p.subline} /> : <LabelSC text={s.label} />}
               {i > 0 && <SubtitleSC text={s.sub} len={s.len} />}

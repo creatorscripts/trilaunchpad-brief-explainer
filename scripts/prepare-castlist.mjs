@@ -42,6 +42,8 @@ props.vo = "vo.mp3";
 props.bed = "bed.wav";
 props.lang = lang;
 props.motion = "shotcraft"; // ShotCraft motion pack, live from 2026-12-14 (remove this line to go back to classic)
+// Single-character episodes (I01, I02 ...) use short caption chunks on the voice; listicles keep the full line.
+if (/^i\d/i.test(String(payload.run_key))) props.captions = "chunks";
 props.scenes = props.scenes.map((s, i) => ({ ...s, clip: `clip-${i}.mp4` }));
 fs.writeFileSync("props.json", JSON.stringify(props, null, 2));
 
