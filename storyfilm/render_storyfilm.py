@@ -89,6 +89,61 @@ def quietest(env, t0, t1, hop=0.01):
 _matte = {}
 
 
+def have(kind, ext):
+    """indexes of the photos or clips that really downloaded"""
+    return sorted(int(x.group(1)) for n in os.listdir(WD) for x in [re.fullmatch(kind + r"(\d+)\." + ext, n)] if x)
+
+
+def shows_face(k):
+    """True when generated clip k shows a clear face: an invented person must never pass for the athlete"""
+    import cv2
+    c, hits, n = cv2.VideoCapture(os.path.join(WD, f"clip{k}.mp4")), 0, 0
+    d = cv2.FaceDetectorYN.create(os.path.join(HERE, "..", "scripts", "face_yunet.onnx"), "", (540, 960), 0.75)
+    while True:
+        ok, f = c.read()
+        if not ok:
+            break
+        if n % 12 == 0:
+            r = d.detect(cv2.resize(f, (540, 960)))[1]
+            hits += r is not None and any(x[2] > 34 for x in r)
+        n += 1
+    return hits >= 2
+
+
+def safe_plan(plan, segs):
+    """Every shot points at a file that exists; faces in generated clips are swapped for something real."""
+    P, C = have("photo", "jpg"), have("clip", "mp4")
+    bad = [k for k in C if shows_face(k)]
+    if bad:
+        print(f"clips with a face left out: {bad}")
+    C = [k for k in C if k not in bad]
+    used_p = {x["i"] for l in plan for x in l if x["kind"] in ("photo", "number")}
+    used_c = {x["i"] for l in plan for x in l if x["kind"] == "clip"}
+    spare_c = [k for k in C if k not in used_c]
+    out = []
+    for i, l in enumerate(plan):
+        row = []
+        for x in l:
+            x = dict(x)
+            if x["kind"] in ("photo", "number") and x["i"] not in P or x["kind"] == "split" and not {x["top"], x["bottom"]} <= set(P):
+                x = dict(kind="clip", i=-1, **({"at": x["at"]} if x.get("at") else {}))
+            if x["kind"] == "clip" and x["i"] not in C:
+                rest = [p for p in P if p not in used_p]
+                if spare_c:
+                    x["i"] = spare_c.pop(0)
+                elif row or len(l) > 1:  # the other shot of this sentence simply holds longer
+                    continue
+                elif C:
+                    x["i"] = C[i % len(C)]
+                elif rest:
+                    x.update(kind="photo", i=rest[0]); used_p.add(rest[0])
+                else:
+                    x.update(kind="photo", i=P[i % len(P)])
+            row.append(x)
+        out.append(row or [dict(kind="clip", i=C[i % len(C)]) if C else dict(kind="photo", i=P[i % len(P)])])
+    return out
+
+
 def matte(idx):
     """subject mask (uint8) of photo idx at its own size"""
     if idx not in _matte:
@@ -288,8 +343,10 @@ def karaoke_ass(path, caps):
     open(path, "w", encoding="utf-8").write("\n".join(L) + "\n")
 
 
-def main():
+def main(style2=True):
     m = json.load(open(os.path.join(WD, "manifest.json")))
+    if not style2:
+        m = {k: v for k, v in m.items() if k not in ("plan", "end_photo", "karaoke")}
     al = m["alignment"]
     ch, st, en = al["characters"], al["character_start_times_seconds"], al["character_end_times_seconds"]
     n = len(st)
@@ -342,7 +399,9 @@ def main():
 
     # visuals
     plan = m.get("plan") or []
-    nclips, nphotos = int(m.get("clips", 0)), int(m.get("photos", 0))
+    plan = safe_plan(plan, segs) if len(plan) == len(segs) else []
+    P, C = have("photo", "jpg"), have("clip", "mp4")  # a failed download leaves a gap in the numbers
+    nclips, nphotos = len(have("clip", "mp4")), len(have("photo", "jpg"))
     climax = int(m.get("climax", -1))
     hero = 0 if nphotos else None
     photo_pool = list(range(1, nphotos)) if nphotos > 1 else []
@@ -371,15 +430,15 @@ def main():
         for k, v in enumerate(vis):
             a, b = v_start + k * step, v_start + (k + 1) * step
             if v == "hero":
-                shots.append(("photo", hero, a, b, "slow"))
+                shots.append(("photo", P[hero], a, b, "slow"))
             elif v == "photo" and photo_pool:
-                shots.append(("photo", photo_pool[photo_i % len(photo_pool)], a, b, "in"))
+                shots.append(("photo", P[photo_pool[photo_i % len(photo_pool)]], a, b, "in"))
                 photo_i += 1
             elif nclips:
-                shots.append(("clip", clip_i % nclips, a, b, None))
+                shots.append(("clip", C[clip_i % nclips], a, b, None))
                 clip_i += 1
             elif nphotos:
-                shots.append(("photo", (photo_i % nphotos), a, b, "in"))
+                shots.append(("photo", P[photo_i % nphotos], a, b, "in"))
                 photo_i += 1
             else:
                 raise SystemExit("No clips and no photos")
@@ -417,7 +476,9 @@ def main():
         film[-1] += delta
         total += delta
         print(json.dumps({"beat_sync": True, "music_offset_s": round(music_offset, 2), "cut_to_beat_ms_before_after": moved}))
-    last_photo = m.get("end_photo", hero) if hero is not None else None
+    last_photo = P[hero] if hero is not None else None
+    if str(m.get("end_photo", "")).isdigit() and int(m["end_photo"]) in P:
+        last_photo = int(m["end_photo"])
     shots.append(("end", last_photo, card_start, total, None))
 
     os.makedirs(os.path.join(WD, "build"), exist_ok=True)
@@ -580,4 +641,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (Exception, SystemExit) as e:
+        if not json.load(open(os.path.join(WD, "manifest.json"))).get("plan"):
+            raise
+        import traceback
+        traceback.print_exc()
+        print(f"::warning::new film style failed ({e}); rendering the old style")
+        main(style2=False)

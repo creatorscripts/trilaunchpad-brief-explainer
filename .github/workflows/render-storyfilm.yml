@@ -29,6 +29,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -q librosa
+          pip install -q "rembg[cpu]" opencv-python-headless || echo "film style 2 tools missing; renders the old style"
 
       - name: Prepare payload and assets
         env:

@@ -28,6 +28,13 @@ for k in ("tts_text", "offsets", "alignment", "segments", "vo_url"):
 for k in ("offsets", "alignment", "segments"):
     if isinstance(m[k], str):
         m[k] = json.loads(m[k])
+if isinstance(m.get("plan"), str):
+    try:
+        m["plan"] = json.loads(m["plan"]) if m["plan"].strip() else []
+    except ValueError:
+        m["plan"] = []
+if m.get("plan"):
+    m["karaoke"] = True
 
 run_key = re.sub(r"[^a-z0-9-]", "-", str(p["run_key"]).lower())
 wd = "storyfilm/work"
@@ -46,20 +53,20 @@ def get(url, dest, min_bytes=2000):
 
 get(m["vo_url"], f"{wd}/vo.mp3")
 n = 0
-for u in m.get("clip_urls") or []:
+for i, u in enumerate(m.get("clip_urls") or []):  # keep the number: the plan points at it
     if not u:
         continue
     try:
-        get(u, f"{wd}/clip{n}.mp4", 20000); n += 1
+        get(u, f"{wd}/clip{i}.mp4", 20000); n += 1
     except Exception as e:  # a missing clip is not fatal; the renderer reuses others
         print(f"clip skipped: {e}")
 m["clips"] = n
 k = 0
-for u in m.get("photo_urls") or []:
+for i, u in enumerate(m.get("photo_urls") or []):
     if not u:
         continue
     try:
-        get(u, f"{wd}/photo{k}.jpg", 5000); k += 1
+        get(u, f"{wd}/photo{i}.jpg", 5000); k += 1
     except Exception as e:
         print(f"photo skipped: {e}")
 m["photos"] = k
