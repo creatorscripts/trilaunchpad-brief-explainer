@@ -1,7 +1,7 @@
 name: Render story reel
 
 # Live: Make poller 4982957 sends repository_dispatch "render-story" when a story reel's clips are ready.
-# Renders StoryReel, publishes docs/renders/story/<key>.mp4 on Pages, then posts a Placid-style
+# Renders the Flow style (FlowStory; StoryReel is the backup), publishes docs/renders/story/<key>.mp4 on Pages, then posts a Placid-style
 # "finished" webhook to the callback (Publish Placid Reel 4916205), so publishing is unchanged.
 on:
   repository_dispatch:
@@ -46,29 +46,62 @@ jobs:
           WD: ${{ github.event.inputs.payload }}
         run: node scripts/prepare-story.mjs
 
-      - name: Music bed
+      # FLOW style (Kai rules, live since 2026-12-28): one continuous camera, scene plan from the Make SCENE DIRECTOR.
+      # This is the version that is published. Any failure here leaves FLOW_OK empty and the old style takes over.
+      - name: Flow style render
+        continue-on-error: true
+        timeout-minutes: 40
+        env:
+          CP: ${{ toJSON(github.event.client_payload) }}
+          WD: ${{ github.event.inputs.payload }}
+        run: |
+          set -euo pipefail
+          { [ -z "$CP" ] || [ "$CP" = "null" ]; } && CP="$WD"
+          export CP
+          [ "$(jq -r '.opts.plan // ""' <<<"$CP")" != "" ] || { echo "::warning::no scene plan, old style is used"; exit 1; }
+          pip install -q faster-whisper "rembg[cpu]" opencv-python-headless
+          python3 scripts/prepare_flow.py
+          source flow.env
+          python3 scripts/make_bed.py public/flow/bed.wav "$FLOW_FRAMES" "$FLOW_CUTS" sync
+          npx remotion render src/index.ts FlowStory out/flow-raw.mp4 --props=flow-props.json --codec=h264 --crf=23 --concurrency=4
+          python3 scripts/add_sfx.py out/flow-raw.mp4 out/flow-sfx.mov "$FLOW_CUTS" brief flow-beats.txt || cp out/flow-raw.mp4 out/flow-sfx.mov
+          ffmpeg -loglevel error -y -i out/flow-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart out/flow-final.mp4
+          python3 scripts/check_flow.py out/flow-final.mp4 "$(python3 -c "print($FLOW_FRAMES/30)")"
+          echo "FLOW_OK=1" >> "$GITHUB_ENV"
+
+      # Old style: only when the Flow render failed, had no scene plan, or did not pass the check.
+      - name: Music bed (old style, backup)
+        if: env.FLOW_OK != '1'
         run: python3 scripts/make_bed.py public/bed.wav "$FRAMES" "$CUTS"
 
-      - name: Render
+      - name: Render (old style, backup)
+        if: env.FLOW_OK != '1'
         run: npx remotion render src/index.ts StoryReel out/raw.mp4 --props=props.json --codec=h264 --crf=23 --concurrency=4
 
-      - name: Sound effects (earshot; optional)
+      - name: Sound effects (old style, backup)
+        if: env.FLOW_OK != '1'
         continue-on-error: true
         run: python3 scripts/add_sfx.py out/raw.mp4 out/sfx.mov "$CUTS" castlist
 
       - name: Loudness and publish file
         run: |
           mkdir -p docs/renders/story
-          SRC=out/raw.mp4; [ -s out/sfx.mov ] && SRC=out/sfx.mov
-          ffmpeg -loglevel error -y -i "$SRC" -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/story/$FILE"
+          if [ "${FLOW_OK:-}" = "1" ]; then
+            cp out/flow-final.mp4 "docs/renders/story/$FILE"; STYLE=flow
+          else
+            SRC=out/raw.mp4; [ -s out/sfx.mov ] && SRC=out/sfx.mov
+            ffmpeg -loglevel error -y -i "$SRC" -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/story/$FILE"; STYLE=old
+          fi
+          echo "STYLE=$STYLE" >> "$GITHUB_ENV"
           git config user.name "brief-explainer-bot"
           git config user.email "brief-explainer-bot@users.noreply.github.com"
           git add "docs/renders/story/$FILE"
           bash scripts/prune-renders.sh
-          git diff --cached --quiet || git commit -m "story render: $RUN_KEY"
+          git diff --cached --quiet || git commit -m "story render ($STYLE): $RUN_KEY"
           git pull --rebase -X theirs -q && git push -q
 
       - name: Wait for GitHub Pages
+        if: env.CALLBACK != ''
         run: |
           URL="$PAGES_BASE/renders/story/$FILE"
           for i in $(seq 1 60); do
@@ -83,55 +116,11 @@ jobs:
         if: success() && env.CALLBACK != ''
         run: |
           curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
-            -d "{\"status\":\"finished\",\"type\":\"video\",\"video_url\":\"$VIDEO_URL\",\"passthrough\":\"$PASSTHROUGH\",\"renderer\":\"remotion-story\"}"
+            -d "{\"status\":\"finished\",\"type\":\"video\",\"video_url\":\"$VIDEO_URL\",\"passthrough\":\"$PASSTHROUGH\",\"renderer\":\"remotion-story-$STYLE\"}"
 
-      # FLOW style (Kai-inspired, 2026-12-28): one continuous camera, scene plan from the Make SCENE DIRECTOR.
-      # A/B phase: while scripts/flow-ab-left.txt is above 0, the same story is also rendered in Flow style to
-      # docs/renders/story/flow/<key>.mp4 and listed next to the current reel on docs/flow/index.html.
-      # Never sent on, never published. The counter goes down by one per finished Flow render.
-      - name: Flow version (A/B, render only)
-        if: success()
-        continue-on-error: true
-        timeout-minutes: 55
-        env:
-          CP: ${{ toJSON(github.event.client_payload) }}
-          WD: ${{ github.event.inputs.payload }}
+      # The reel is already handed off. A red run here is the alert that the backup style went out.
+      - name: Alert when the old style was used
+        if: success() && env.STYLE == 'old'
         run: |
-          set -euo pipefail
-          { [ -z "$CP" ] || [ "$CP" = "null" ]; } && CP="$WD"
-          export CP
-          LEFT=$(cat scripts/flow-ab-left.txt 2>/dev/null || echo 0)
-          [ "$LEFT" -gt 0 ] || { echo "Flow A/B finished"; exit 0; }
-          [ "$CP" != "null" ] && [ "$(jq -r '.opts.plan // ""' <<<"$CP")" != "" ] || { echo "no scene plan"; exit 0; }
-          pip install -q faster-whisper "rembg[cpu]" opencv-python-headless
-          python3 scripts/prepare_flow.py
-          source flow.env
-          python3 scripts/make_bed.py public/flow/bed.wav "$FLOW_FRAMES" "$FLOW_CUTS" sync
-          npx remotion render src/index.ts FlowStory out/flow-raw.mp4 --props=flow-props.json --codec=h264 --crf=23 --concurrency=4
-          python3 scripts/add_sfx.py out/flow-raw.mp4 out/flow-sfx.mov "$FLOW_CUTS" brief flow-beats.txt || cp out/flow-raw.mp4 out/flow-sfx.mov
-          mkdir -p docs/renders/story/flow
-          ffmpeg -loglevel error -y -i out/flow-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/story/flow/$FILE"
-          python3 scripts/flow_page.py "$FILE"
-          echo $((LEFT - 1)) > scripts/flow-ab-left.txt
-          git add "docs/renders/story/flow/$FILE" docs/flow scripts/flow-ab-left.txt
-          git commit -qm "flow render: $RUN_KEY"
-          git pull --rebase -X theirs -q && git push -q
-
-      # Render-only upgrade test: when scripts/story-test-next.txt holds "1", the next reel is also rendered
-      # with beat-synced music + karaoke subtitles to docs/renders/story/test/. Never sent on, never published.
-      # The flag clears itself after one test.
-      - name: Upgrade test (optional)
-        if: success()
-        continue-on-error: true
-        run: |
-          [ "$(cat scripts/story-test-next.txt 2>/dev/null)" = "1" ] || { echo "no test requested"; exit 0; }
-          pip install -q faster-whisper
-          python3 scripts/transcribe_words.py props.json props-test.json
-          python3 scripts/make_bed.py public/bed.wav "$FRAMES" "$CUTS" sync
-          npx remotion render src/index.ts StoryReel out/test-raw.mp4 --props=props-test.json --codec=h264 --crf=23 --concurrency=4
-          python3 scripts/add_sfx.py out/test-raw.mp4 out/test-sfx.mov "$CUTS" castlist || cp out/test-raw.mp4 out/test-sfx.mov
-          mkdir -p docs/renders/story/test
-          ffmpeg -loglevel error -y -i out/test-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/story/test/$FILE"
-          echo 0 > scripts/story-test-next.txt
-          git add "docs/renders/story/test/$FILE" scripts/story-test-next.txt
-          git commit -qm "story upgrade test: $RUN_KEY" && git pull --rebase -X theirs -q && git push -q
+          echo "::error::Flow render failed, the old style was published instead. See the step 'Flow style render'."
+          exit 1
