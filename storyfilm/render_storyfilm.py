@@ -10,6 +10,13 @@ Manifest keys used:
   alignment {characters, character_start_times_seconds, character_end_times_seconds},
   segments [{say, visuals: ["broll"|"photo", ...]}]  (story segments, NOT including end_line),
   climax (index of the segment that gets the hero photo), clips (n downloaded), photos (n downloaded)
+
+Optional (film style 2, only used when the manifest has them):
+  plan: one list per story segment of shots, each {kind, at} where at = the spoken word the shot starts on:
+        {kind:"photo", i} | {kind:"clip", i, crop:[x0,y0,x1,y1], from: seconds} |
+        {kind:"number", i, text, over, word} (big text behind the person in real photo i, lands on word) |
+        {kind:"split", top, bottom, top_label, bottom_label, bottom_at}
+  end_photo: photo for the blurred end card;  karaoke: true = caption words light up as they are spoken
 """
 import json, os, re, subprocess, sys
 
@@ -78,6 +85,209 @@ def quietest(env, t0, t1, hop=0.01):
     return k * hop + hop / 2
 
 
+# ---------- film style 2: real photos cut out, split screen, spoken-word captions ----------
+_matte = {}
+
+
+def matte(idx):
+    """subject mask (uint8) of photo idx at its own size"""
+    if idx not in _matte:
+        import numpy as np
+        from PIL import Image, ImageOps
+        from rembg import new_session, remove
+        if "s" not in _matte:
+            _matte["s"] = new_session("isnet-general-use")
+        im = ImageOps.exif_transpose(Image.open(os.path.join(WD, f"photo{idx}.jpg"))).convert("RGB")
+        m = np.array(remove(im, session=_matte["s"], only_mask=True))
+        _matte[idx] = (np.array(im), np.clip((m.astype(int) - 40) * 1.3, 0, 255).astype("uint8"))
+    return _matte[idx]
+
+
+def frame_photo(idx, w, h, want_mask=False, dx=0.0):
+    """photo idx cropped to w x h around the people in it, never around the middle of the file"""
+    import cv2, numpy as np
+    im, m = matte(idx)
+    H0, W0 = im.shape[:2]
+    cw, chh = (W0, W0 * h / w) if W0 / H0 < w / h else (H0 * w / h, H0)
+    ys, xs = np.nonzero(m > 128)
+    cx, cy = (np.median(xs), np.median(ys)) if len(xs) > 0.01 * m.size else (W0 / 2, H0 / 2)
+    det = cv2.FaceDetectorYN.create(os.path.join(HERE, "..", "scripts", "face_yunet.onnx"), "", (W0, H0), 0.6)
+    F = det.detect(im[:, :, ::-1].copy())[1]
+    if F is not None:
+        F = [f for f in F if f[2] * f[3] > 0.25 * max(g[2] * g[3] for g in F)]
+        if cw < W0 * 0.98:
+            cx = 0.5 * cx + 0.5 * float(np.mean([f[0] + f[2] / 2 for f in F]))
+        if chh < H0 * 0.98:
+            cy = float(min(f[1] for f in F)) + chh * (0.32 if h > w else 0.22)
+    cx += dx * cw
+    x0, y0 = int(max(0, min(W0 - cw, cx - cw / 2))), int(max(0, min(H0 - chh, cy - chh / 2)))
+    cut = lambda a: cv2.resize(a[y0:y0 + int(chh), x0:x0 + int(cw)], (w, h), interpolation=cv2.INTER_LANCZOS4)
+    return (cut(im), cut(m)) if want_mask else cut(im)
+
+
+def pipe(out_cmd, nf, fn):
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+                          "-r", str(FPS), "-i", "-", "-vf", GRADE, *out_cmd], stdin=subprocess.PIPE)
+    for k in range(nf):
+        p.stdin.write(fn(k).tobytes())
+    p.stdin.close()
+    if p.wait():
+        raise SystemExit("ffmpeg pipe failed")
+
+
+def soft(x):
+    x = min(1.0, max(0.0, x))
+    return 1 - (1 - x) ** 4
+
+
+def text_layer(items):
+    """RGBA layer; items = (text, font, size, cx, baseline_y, color)"""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    for t, f, z, cx, y, c in items:
+        d.text((cx, y), t, font=ImageFont.truetype(f, z), fill=c, anchor="ms")
+    return np.array(im)
+
+
+def over(bg, layer, a=1.0):
+    import cv2
+    al = cv2.convertScaleAbs(layer[:, :, 3], alpha=a)
+    al = cv2.merge([al, al, al])
+    return cv2.add(cv2.multiply(bg, 255 - al, scale=1 / 255), cv2.multiply(layer[:, :, :3], al, scale=1 / 255))
+
+
+def zoom(a, z, cy=0.6):
+    import cv2, numpy as np
+    return cv2.warpAffine(a, np.float32([[z, 0, W / 2 * (1 - z)], [0, z, H * cy * (1 - z)]]), (W, H), borderMode=cv2.BORDER_REPLICATE)
+
+
+def place_number(sp):
+    """Where does the big number read best behind the athlete? Tries crops, sizes and a gap for the body in the
+    middle; every letter must stay at least 70 % visible. None = it cannot be read in this photo."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+    best, base = None, (frame_photo(sp["i"], W, H, True)[1] > 110).sum()
+    for dx in (0, -0.06, 0.06, -0.12, 0.12, -0.18, 0.18, -0.24, 0.24):
+        im, m = frame_photo(sp["i"], W, H, True, dx)
+        if (m > 110).sum() < 0.97 * base or (m[:, :12] > 110).mean() + (m[:, -12:] > 110).mean() > 0.12:
+            continue  # this crop would cut into the people
+        for size in (620, 520, 440, 360, 300):
+            f = ImageFont.truetype(FONT_B, size)
+            for gap in (0, 120, 240, 360):  # opens the space between the words of "2 h"
+                ws = [f.getlength(c) + (gap if c == " " else 0) for c in sp["text"]]
+                if sum(ws) > 1000 or (gap and " " not in sp["text"]):
+                    continue
+                for y in (300, 420):
+                    for cx in ([W / 2] if sum(ws) > 700 else [W / 2, sum(ws) / 2 + 40, W - sum(ws) / 2 - 40]):
+                        x, pos, hid = cx - sum(ws) / 2, [], []
+                        for c, w in zip(sp["text"], ws):
+                            if c != " ":
+                                g = Image.new("L", (W, H))
+                                ImageDraw.Draw(g).text((x, y + size * 0.74), c, 255, font=f, anchor="ls")
+                                g = np.array(g) > 128
+                                hid.append(float((m[g] > 110).mean()))
+                                pos.append((c, x))
+                            x += w
+                        if max(hid) > 0.28:
+                            continue
+                        score = size + (90 if sum(hid) > 0.06 else 0) - 260 * abs(dx) - 0.25 * gap - 400 * max(hid)
+                        if best is None or score > best[0]:
+                            best = (score, dx, size, y, pos, cx, hid)
+    return best
+
+
+def number_shot(sp, nf, land, out_cmd):
+    """big number standing behind the athlete in their own photo; land = second it lands on its word"""
+    import cv2, numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+    pl = place_number(sp)
+    im, m = frame_photo(sp["i"], W, H, True, pl[1] if pl else 0)
+    if not pl:  # no readable place: the photo alone is stronger than half a number
+        print("number left out: not readable behind the athlete")
+        return pipe(out_cmd, nf, lambda k: zoom(im, 1 + 0.05 * k / nf))
+    _, _, size, y, pos, cx, hid = pl
+    print(json.dumps({"number": sp["text"], "size": size, "crop_shift": pl[1], "hidden_per_letter": [round(h, 2) for h in hid]}))
+    dark = cv2.convertScaleAbs(im, alpha=0.62)
+    cut = np.dstack([im, m])
+    lay0 = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    d, f = ImageDraw.Draw(lay0), ImageFont.truetype(FONT_B, size)
+    for c, x in pos:
+        d.text((x, y + size * 0.74), c, font=f, fill=(255, 255, 255, 255), anchor="ls")
+    if sp.get("over"):
+        d.text((pos[0][1] + 14, y - 14), sp["over"], font=ImageFont.truetype(FONT_B, 92), fill=(255, 255, 255, 255), anchor="ls")
+    num = np.array(lay0)
+
+    def fn(k):
+        t, z = k / FPS, 1 + 0.05 * k / nf
+        p = soft((t - land + 0.25) / 0.6)
+        bg = zoom(cv2.addWeighted(im, 1 - p, dark, p, 0), z)
+        if p > 0:
+            lay = np.roll(num, int((1 - p) * 160), axis=0) if p < 1 else num
+            bg = over(bg, zoom(lay, 1 + 0.02 * k / nf), p)
+        return over(bg, zoom(cut, z * (1 + 0.012 * p))) if p > 0 else bg
+    pipe(out_cmd, nf, fn)
+
+
+def split_shot(sp, nf, second, out_cmd):
+    """then and now: the first photo fills the top, the second rises on its word"""
+    import numpy as np
+    h = H // 2 - 4
+    a, b = frame_photo(sp["top"], W, h), frame_photo(sp["bottom"], W, h)
+    full = frame_photo(sp["top"], W, H)
+    la = text_layer([(sp.get("top_label", ""), FONT_B, 84, 190, h - 56, (255, 255, 255, 255))])
+    lb = text_layer([(sp.get("bottom_label", ""), FONT_B, 84, 150, h + 8 + 108, (255, 255, 255, 255))])
+    shade = np.linspace(0, 1, h)[:, None, None] ** 3 * 0.55
+    a, b2 = (a * (1 - shade)).astype("uint8"), b
+    import cv2
+
+    def fn(k):
+        t = k / FPS
+        p = soft((t - second + 0.2) / 0.7)
+        f = np.full((H, W, 3), 245, "uint8")
+        z = 1 + 0.04 * k / nf
+        if p < 1:
+            f[:] = cv2.convertScaleAbs(zoom(full, 1 + 0.03 * k / nf), alpha=0.92)
+        if p > 0:
+            zz = lambda x: cv2.warpAffine(x, np.float32([[z, 0, W / 2 * (1 - z)], [0, z, h * .4 * (1 - z)]]), (W, h), borderMode=cv2.BORDER_REPLICATE)
+            ya, yb = int(-(1 - p) * h), int(H - p * h)
+            if p < 1:  # the full picture tightens into the top half
+                f[:h] = cv2.addWeighted(f[:h], 1 - p, zz(a), p, 0)
+            else:
+                f[:h] = zz(a)
+            f[max(h, yb - 8):yb] = 245
+            f[yb:] = zz(b2)[: H - yb]
+            f = over(over(f, la, p), lb, p)
+        return f
+    pipe(out_cmd, nf, fn)
+
+
+def karaoke_ass(path, caps):
+    """caps: (start, end, [(word, t0), ...]); words not spoken yet are dim, spoken ones are bright"""
+    ts = lambda t: f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:05.2f}"
+    L = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 2", "", "[V4+ Styles]",
+         "Format: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, BackColour, Bold, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
+         "Style: C,Inter Display,62,&H00FFFFFF,&H50000000,&H90000000,-1,1,3,2,5,80,80,0,1", "", "[Events]",
+         "Format: Layer, Start, End, Style, MarginL, MarginR, MarginV, Effect, Text"]
+    for a, b, ws, low in caps:
+        lines, n = wrap(" ".join(w for w, _ in ws), 30), 0
+        for k in range(-1, len(ws)):
+            t0 = a if k < 0 else max(a, ws[k][1] - 0.04)
+            t1 = b if k + 1 >= len(ws) else max(a, ws[k + 1][1] - 0.04)
+            if t1 - t0 < 0.01:
+                continue
+            n, out = 0, []
+            for ln in lines:
+                cells = []
+                for w in ln.split():
+                    cells.append(("{\\alpha&H00&}" if n <= k else "{\\alpha&H80&}") + w)
+                    n += 1
+                out.append(" ".join(cells))
+            L.append(f"Dialogue: 0,{ts(t0)},{ts(t1)},C,0,0,0,,{{\\pos(540,{1610 if low else 1480})}}" + "\\N".join(out))
+    open(path, "w", encoding="utf-8").write("\n".join(L) + "\n")
+
+
 def main():
     m = json.load(open(os.path.join(WD, "manifest.json")))
     al = m["alignment"]
@@ -123,7 +333,15 @@ def main():
     film.append(card_start + 1.2)  # end line spoken on the end card
     total = card_start + END_CARD
 
+    def word_time(i, word):
+        """film time of a spoken word in segment i (None if the line does not have it)"""
+        a, b = offs[i]
+        norm = lambda x: re.sub(r"[^\w]", "", x.lower())
+        w = next((w for w in re.finditer(r"\S+", m["tts_text"][a:b]) if norm(w.group()) == norm(str(word or ""))), None)
+        return film[i] + t_first(a + w.start(), a + w.end()) - vo_src[i][0] if w else None
+
     # visuals
+    plan = m.get("plan") or []
     nclips, nphotos = int(m.get("clips", 0)), int(m.get("photos", 0))
     climax = int(m.get("climax", -1))
     hero = 0 if nphotos else None
@@ -133,6 +351,16 @@ def main():
     for i, sg in enumerate(segs):
         v_start = 0.0 if i == 0 else film[i] - GAP * 0.5
         v_end = (film[i + 1] - GAP * 0.5) if i + 1 < len(segs) else card_start
+        if i < len(plan) and plan[i]:
+            sp, cuts = plan[i], [v_start]
+            for k in range(1, len(sp)):
+                t0 = word_time(i, sp[k].get("at"))
+                cuts.append(max(cuts[-1] + 1.0, (t0 - 0.35) if t0 else v_start + k * (v_end - v_start) / len(sp)))
+            cuts.append(v_end)
+            for k, x in enumerate(sp):
+                x["_seg"] = i
+                shots.append((x["kind"], x, cuts[k], cuts[k + 1], "slow" if i == climax and k == 0 else "in"))
+            continue
         vis = [v for v in (sg.get("visuals") or ["broll"]) if v in ("broll", "photo")] or ["broll"]
         if i == climax and hero is not None:
             vis = ["hero"]
@@ -168,7 +396,7 @@ def main():
             music_offset = (base[0] - (shots[hero_k][2] + X / 2))
         beats = [b - music_offset + k * L for k in range(-1, int((total + 10) / L) + 2) for b in base]
         beats = [b for b in beats if b >= 0] or [0.0]
-        MAXSHIFT, MINSHOT = 0.4, 1.2
+        MAXSHIFT, MINSHOT = (0.2, 1.0) if plan else (0.4, 1.2)
         moved = []
         for k in range(len(shots)):
             b = shots[k][3]
@@ -189,7 +417,7 @@ def main():
         film[-1] += delta
         total += delta
         print(json.dumps({"beat_sync": True, "music_offset_s": round(music_offset, 2), "cut_to_beat_ms_before_after": moved}))
-    last_photo = hero if hero is not None else None
+    last_photo = m.get("end_photo", hero) if hero is not None else None
     shots.append(("end", last_photo, card_start, total, None))
 
     os.makedirs(os.path.join(WD, "build"), exist_ok=True)
@@ -205,9 +433,22 @@ def main():
         nf = max(1, int(round(d * FPS)))
         out = os.path.join(WD, "build", f"s{i:02d}.mp4")
         enc = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", out]
-        if kind == "clip":
+        spec = idx if isinstance(idx, dict) else {}
+        idx = spec.get("i", idx) if spec else idx
+        if kind == "number":
+            number_shot(spec, nf, (word_time(spec["_seg"], spec.get("word")) or a + 0.8) - a, enc)
+        elif kind == "split":
+            split_shot(spec, nf, (word_time(spec["_seg"], spec.get("bottom_at")) or (a + b) / 2) - a, enc)
+        elif kind == "photo" and spec:
+            im = frame_photo(idx, W, H)
+            pipe(enc, nf, lambda k: zoom(im, 1 + 0.08 * k / nf, 0.4))
+        elif kind == "clip":
             src = os.path.join(WD, f"clip{idx}.mp4")
-            vf = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},"
+            c = spec.get("crop")
+            vf = f"crop=iw*{c[2]-c[0]}:ih*{c[3]-c[1]}:iw*{c[0]}:ih*{c[1]}," if c else ""
+            if spec.get("from"):
+                vf = f"trim=start={spec['from']},setpts=PTS-STARTPTS," + vf
+            vf += (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},"
                   f"tpad=stop_mode=clone:stop_duration=6,trim=duration={d:.3f},setpts=PTS-STARTPTS,{GRADE}")
             run(["ffmpeg", "-v", "error", "-y", "-i", src, "-an", "-vf", vf, *enc])
         elif kind == "photo":
@@ -245,7 +486,7 @@ def main():
         parts.append((out, d))
 
     # captions from alignment: chunk each segment's say into <=2 lines of ~30 chars
-    caps = []
+    caps, kar = [], []
     for i, (a, b) in enumerate(offs[:-1]):
         text = m["tts_text"][a:b]
         words = [w for w in re.finditer(r"\S+", text) if w.group().strip(".…") or w.group() not in ("...", "…")]
@@ -282,6 +523,8 @@ def main():
             s0 = film[i] + (t_first(ca, cb) - vo_src[i][0])
             s1 = film[i] + (t_last(ca, cb) - vo_src[i][0]) + 0.35
             caps.append((s0, s1, " ".join(x.group() for x in c).replace("...", "…")))
+            low = i < len(plan) and any(x["kind"] == "split" for x in plan[i] or [])  # keep the faces of the lower half free
+            kar.append(([(x.group(), film[i] + t_first(a + x.start(), a + x.end()) - vo_src[i][0]) for x in c], low))
     for k in range(len(caps) - 1):  # no overlap
         if caps[k][1] > caps[k + 1][0]:
             caps[k] = (caps[k][0], caps[k + 1][0] - 0.02, caps[k][2])
@@ -294,7 +537,11 @@ def main():
         fc.append(f"{prev}[{i}:v]xfade=transition=fade:duration={X}:offset={off:.3f}[x{i}]")
         prev = f"[x{i}]"
     dt = []
-    for a, b, txt in caps:
+    if m.get("karaoke"):
+        ass = os.path.join(WD, "build", "caps.ass")
+        karaoke_ass(ass, [(a, b, *w) for (a, b, _), w in zip(caps, kar)])
+        dt.append(f"ass={ass}:fontsdir={os.path.join(HERE, 'fonts')}")
+    for a, b, txt in ([] if m.get("karaoke") else caps):
         lines = wrap(txt, 30)
         for k, ln in enumerate(lines):
             y = 1440 + k * 74 - (len(lines) - 1) * 37
