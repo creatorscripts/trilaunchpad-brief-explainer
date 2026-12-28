@@ -22,12 +22,12 @@ export type FlowScene = {
   topY?: number; bottomY?: number; // split: picture offset that keeps the face in view
   title?: string; titleAt: number;
   plate?: string; plateAt: number;
-  value?: number; unit?: string; decimals?: number; prefix?: string; suffix?: string;
+  value?: number; unit?: string; decimals?: number; prefix?: string; suffix?: string; qual?: string; // qual: "under", "almost"
   steps?: string[]; // route: steps already done
   place?: string; country?: string; lon?: number; lat?: number; countryId?: string;
   left?: number; leftTag?: string; leftAt?: number; rightTag?: string; rightAt?: number; // compare
   top?: number; bottom?: number; topTitle?: string; topPlate?: string; topAt?: number; topPlateAt?: number;
-  bottomTitle?: string; bottomPlate?: string; bottomAt?: number; bottomPlateAt?: number; // split
+  bottomTitle?: string; bottomPlate?: string; bottomAt?: number; bottomPlateAt?: number; topNot?: boolean; bottomNot?: boolean; // split; Not = crossed out
   items?: { text: string; at: number }[]; // list
   message?: string; reply?: string; sendAt?: number; replyAt?: number; // chat
   presenter?: { dir: string; n: number; synced: boolean };
@@ -140,6 +140,7 @@ const BigNumber: React.FC<Ctx> = (c) => {
       <AbsoluteFill style={{ background: top ? "linear-gradient(rgba(12,18,22,.55), rgba(12,18,22,.05) 50%, rgba(12,18,22,.45))" : "linear-gradient(rgba(12,18,22,.1), rgba(12,18,22,.72) 75%)" }} />
       {t > a - 0.35 && <div style={{ position: "absolute", left: 2 * cx - 1080, right: 0, top: y, textAlign: "center", fontFamily: SANS, fontWeight: 900, fontSize: size, lineHeight: 0.9, letterSpacing: -size * 0.065, color: "#fff", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap", transform: `translateY(${(1 - out((t - a + 0.35) / 0.5)) * 220}px) scale(${1 + 0.05 * ease((t - a) / 3)})`, opacity: cl((t - a + 0.35) / 0.15) }}>{sc.prefix}{fmt(d ? n : Math.round(n), d)}{sc.suffix}</div>}
       {sc.cut && <Img src={staticFile(sc.cut)} style={{ ...full, transformOrigin: "50% 80%", transform: `scale(${1.035 + 0.075 * q})` }} />}
+      {sc.qual && <Plate t={t} at={a - 0.2} text={sc.qual} cx={cx} y={y - 128} size={92} bg={TEAL} />}
       {sc.unit && <Plate t={t} at={a + 0.25} text={sc.unit} cx={cx} y={y + size * 0.86 + 10} size={top ? 104 : 84} />}
       {sc.plate && (top || !sc.unit) && <Plate t={t} at={sc.plateAt} text={sc.plate} cx={cx} y={y + size * 0.86 + (sc.unit ? 150 : 10)} size={78} bg={sc.unit ? TEAL : TERRA} rot={2} />}
       <SCap {...c} />
@@ -166,7 +167,7 @@ const Strike: React.FC<Ctx> = (c) => {
 const RC: R = { x: 400, y: 440, w: 460, h: 600, r: 34, rot: 3 };
 const Route: React.FC<Ctx> = (c) => {
   const { t, sc, i } = c, p = i ? prog(t, sc.s) : 1, a0 = sc.s + 0.05, done = (sc.steps || []).slice(0, 3), gap = 190, y0 = 320, now = 1130;
-  const val = sc.value !== undefined ? `${sc.prefix || ""}${fmt(sc.value, sc.decimals || 0)}` : sc.title || "";
+  const val = sc.value !== undefined ? `${sc.qual ? sc.qual + " " : ""}${sc.prefix || ""}${fmt(sc.value, sc.decimals || 0)}` : sc.title || "";
   const grow = out((t - sc.titleAt) / 0.6), vs = Math.min(190, 760 / Math.max(1, (val.length + (sc.unit || "").length * 0.45) * 0.6));
   return (
     <AbsoluteFill>
@@ -242,11 +243,12 @@ const Split: React.FC<Ctx & { open?: number }> = (c) => {
       <AbsoluteFill style={{ background: "linear-gradient(rgba(12,18,22,.08) 40%, rgba(12,18,22,.62))" }} />
     </div>); };
   const A = sc.topTitle || "", B = sc.bottomTitle || "";
+  const X = (s: string, y: number, at: number) => { const z = fit(s, 150, 900); return <div style={{ position: "absolute", left: 60, top: y + z * 0.44, width: Math.min(930, s.length * z * 0.56 + 20) * out((t - at - 0.35) / 0.35), height: Math.max(14, z * 0.1), background: TERRA, transform: "rotate(-3deg)", transformOrigin: "0 50%" }} />; };
   return (
     <AbsoluteFill>
       {half(sc.top ?? i, true)}{half(sc.bottom ?? i, false)}
-      <div style={{ transform: `translateY(${-o * 1100}px)` }}><Title t={t} at={sc.topAt!} text={A} x={70} y={560} size={fit(A, 150, 900)} align="left" /><Plate t={t} at={sc.topPlateAt!} text={sc.topPlate || ""} x={74} y={560 + fit(A, 150, 900) + 14} size={92} bg={TEAL} /></div>
-      <div style={{ transform: `translateY(${o * 1100}px)` }}><Title t={t} at={sc.bottomAt!} text={B} x={70} y={1400} size={fit(B, 150, 900)} align="left" /><Plate t={t} at={sc.bottomPlateAt!} text={sc.bottomPlate || ""} x={74} y={1400 + fit(B, 150, 900) + 14} size={92} /></div>
+      <div style={{ transform: `translateY(${-o * 1100}px)` }}><Title t={t} at={sc.topAt!} text={A} x={70} y={560} size={fit(A, 150, 900)} align="left" />{sc.topNot && X(A, 560, sc.topAt!)}<Plate t={t} at={sc.topPlateAt!} text={sc.topPlate || ""} x={74} y={560 + fit(A, 150, 900) + 14} size={92} bg={TEAL} /></div>
+      <div style={{ transform: `translateY(${o * 1100}px)` }}><Title t={t} at={sc.bottomAt!} text={B} x={70} y={1400} size={fit(B, 150, 900)} align="left" />{sc.bottomNot && X(B, 1400, sc.bottomAt!)}<Plate t={t} at={sc.bottomPlateAt!} text={sc.bottomPlate || ""} x={74} y={1400 + fit(B, 150, 900) + 14} size={92} /></div>
       {c.depth === 0 && o < 0.05 && p > 0.9 && sc.words.length > 0 && t < sc.words[sc.words.length - 1][2] + 0.35 && <><div style={{ position: "absolute", left: 60, right: 60, top: H / 2 - 52, height: 104, borderRadius: 52, background: CREAM }} /><Cap t={t} words={sc.words} y={H / 2 - 31} color={INK} size={50} /></>}
     </AbsoluteFill>
   );

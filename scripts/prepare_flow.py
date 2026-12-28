@@ -10,7 +10,7 @@ import difflib, json, os, re, subprocess, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import cv2
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 FPS, OUT = 30, "public/flow"
 os.makedirs(OUT, exist_ok=True)
@@ -218,6 +218,55 @@ def subject(i, n):
     return (None, "top", 540, 940, 270) if ft > 600 else (None, "none", 540, 940, 1190)
 
 
+FONT = "node_modules/@fontsource/inter/files/inter-latin-900-normal.woff"
+def readable(i, text, size, cx, y, line=0.95):
+    """Letter by letter: does the word stay readable once the cut-out subject stands in front of it?"""
+    m = cv2.warpAffine((_m[i] > 110).astype(np.uint8), np.float32([[1.08, 0, 540 * -0.08], [0, 1.08, 1536 * -0.08]]), (1080, 1920))  # cut-out at mid zoom
+    f, ls = ImageFont.truetype(FONT, int(size)), -size * 0.045
+    ws = [f.getlength(c) + ls for c in text]; x, base = cx - sum(ws) / 2, y + size * (line / 2 + 0.364); hid = []
+    for c, w in zip(text, ws):
+        g = Image.new("L", (1080, 1920)); ImageDraw.Draw(g).text((x, base), c, 255, font=f, anchor="ls"); g = np.array(g) > 128; x += w
+        if g.sum(): hid.append(float((m[g] > 0).mean()))
+    return not hid or (max(hid) <= 0.34 and sum(h > 0.15 for h in hid) <= max(1, len(hid) // 4))
+
+
+def place(i, text, kind="photo"):
+    """subject() plus the letter test: a word that would lose a letter behind the subject goes in front, low, instead."""
+    cut, band, cx, tw, y = subject(i, 6 if kind == "number" else len(text)); F = faces(i)
+    low = (None, "low", 540, 940, int(max(1060, min(1190, max([f[3] for f in F], default=0) + 20))))
+    if band == "none" or not cut or band != "top": return cut, band, cx, tw, y
+    if kind == "number":
+        size = min(560, (tw + 40) / (len(re.sub(r"[.,]", "", text)) * 0.6 + len(re.findall(r"[.,]", text)) * 0.28)); yy, line = 330 + (560 - size) * 0.25, 0.9
+    else: size = min(350 if kind == "strike" else 230, tw / max(1, len(text) * 0.575)); yy, line = (310 + (350 - size) * 0.3 if kind == "strike" else y), 0.95
+    if readable(i, text, size, cx, yy, line): return cut, band, cx, tw, y
+    print(f"   {i+1}: '{text}' would be hidden, moved to the front")
+    if max([f[3] for f in F], default=0) < 1190: return low
+    return (None, "top", 540, 940, 270) if min(f[1] for f in F) > 600 else (None, "none", 540, 940, 1190)
+
+
+NEG = {"not", "no", "never", "without", "cannot", "cant", "dont", "doesnt", "isnt", "wont", "didnt", "arent", "nor"}
+def negated(i, text):
+    """True when the line says NOT this ("instead of fighting", "cannot measure readiness") and the words on screen would claim it"""
+    n = lambda z: re.sub(r"[^a-z0-9]", "", str(z).lower()); L = [w for q in T[i]["words"] for w in ([q[0]] if len(q[3]) < 2 else q[3])]
+    a, want = [n(w) for w in L], [n(w) for w in str(text).split() if n(w)]
+    if not want or NEG & set(want): return False
+    k = next((j for j in range(len(a)) if a[j] == want[0]), None)
+    if k is None: return False
+    for j in range(k - 1, max(-1, k - 6), -1):
+        if re.search(r"[.,;:!?]$", L[j]) or a[j] in ("but", "and", "so"): return False
+        if a[j] in NEG: return not (j + 1 < len(a) and a[j + 1] in ("only", "just"))
+        if a[j] in ("of", "than") and j and a[j - 1] in ("instead", "rather"): return True
+        if a[j] == "than" and j and a[j - 1] == "more": return not re.match(r"\d", a[j + 1] or "x") and a[j + 1] not in UNITS
+    return False
+
+
+QUAL = [("more", "than"), ("less", "than"), ("up", "to"), ("at", "least"), ("under",), ("over",), ("almost",), ("nearly",), ("about",), ("around",), ("only",), ("below",), ("above",)]
+def qualifier(i, k):
+    """the word(s) right before number k of the line that change what it means: under 2 hours, almost 40 km"""
+    a = [re.sub(r"[^a-z]", "", w[0].lower()) for w in T[i]["words"]]
+    return next((" ".join(q) for q in QUAL if k >= len(q) and tuple(a[k - len(q):k]) == q), "")
+
+
 def recrop(i):
     """wide photo (usually the article's own): crop on the subject, not on the middle"""
     im = ImageOps.exif_transpose(Image.open(f"{OUT}/raw{i}")).convert("RGB"); m = matte(im) > 128
@@ -259,6 +308,15 @@ def spoken_numbers(i): return [float(re.sub(r"[^0-9.]", "", w[0]).strip(".") or 
 for i in range(N):
     if wide[i]: recrop(i)
 S, pops, PRES = [], [], {"talk", "compare", "list", "close"}
+
+
+def shown(k):
+    """picture numbers clearly visible in finished scene k"""
+    if k < 0: return set()
+    s = S[k]
+    return {s["top"], s["bottom"]} if s["type"] == "split" else {s["left"], k - 1} if s["type"] == "compare" else set() if s["type"] in ("talk", "list", "close", "map") else {k}
+
+
 for i in range(N):
     q, L = scenes_in.get(i + 1, {}), T[i]
     ty = str(q.get("type") or "photo").lower().strip(); why = ""
@@ -268,6 +326,11 @@ for i in range(N):
     n = q.get("number") if isinstance(q.get("number"), dict) else {}
     v = num(n.get("value")) if n.get("value") not in (None, "", 0) else None
     if v is not None and not any(abs(v - x) < 0.01 for x in spoken_numbers(i)): v = None  # never show a number the voice does not say
+    if ty == "number" and v == 1:  # a huge "1" says nothing: use the words
+        ty, why, v = "photo", "one is a word", None; sc["title"] = sc["title"] or clean("one " + str(n.get("unit") or ""), 14)
+    for a in ("title", "plate"):
+        if ty != "strike" and sc[a] and negated(i, sc[a]): print(f"   {i+1}: '{sc[a]}' dropped, the voice says NOT this"); sc[a] = ""
+    if not sc["title"] and sc["plate"] and ty in ("photo", "talk") and len(sc["plate"]) <= 14: sc["title"], sc["titleAt"], sc["plate"] = sc["plate"], sc["plateAt"], ""
     pres = None
     if ty in PRES:
         if i + 1 in talk_for and get(talk_for[i + 1], f"{OUT}/talk{i}.mp4", 50000): pres = presenter(f"{OUT}/talk{i}.mp4", f"p{i}"); pres and pres.update(synced=True)
@@ -281,8 +344,8 @@ for i in range(N):
     if ty == "compare" and i < 2: ty, why = "talk", "compare too early"
     if ty in ("number", "route") and v is not None:
         sc.update(value=v, decimals=0 if v == int(v) else 1, prefix=clean(n.get("prefix"), 2), suffix=clean(n.get("suffix"), 2), unit=clean(n.get("unit"), 9))
-        w = next((w for w in L["words"] if re.search(r"\d", w[0]) and abs(float(re.sub(r"[^0-9.]", "", w[0]).strip(".") or -1) - v) < 0.01), None)
-        if w: sc["titleAt"] = w[1]
+        k = next((k for k, w in enumerate(L["words"]) if (re.search(r"\d", w[0]) and abs(float(re.sub(r"[^0-9.]", "", w[0]).strip(".") or -1) - v) < 0.01) or UNITS.get(re.sub(r"[^a-z]", "", w[0].lower())) == v), None)
+        if k is not None: sc["titleAt"] = L["words"][k][1]; sc["qual"] = qualifier(i, k)
     if ty == "route": sc["steps"] = [clean(x, 16) for x in q["done"] if clean(x, 16)][:3]
     if ty == "map":
         la, lo = num(q.get("lat")), num(q.get("lon")); place = clean(q.get("place"), 16); country = clean(q.get("country"), 18)
@@ -300,6 +363,14 @@ for i in range(N):
                   bottomTitle=clean(q.get("bottom_title"), 14), bottomAt=cue(i, q.get("bottom_word"), 0.55), bottomPlate=clean(q.get("bottom_plate"), 18), bottomPlateAt=cue(i, q.get("bottom_plate_word"), 0.8))
         if sc["top"] == sc["bottom"]: sc["top"] = max(0, i - 1) if sc["bottom"] != i - 1 else i
         if not (sc["topTitle"] and sc["bottomTitle"]): ty, why = "photo", "split incomplete"
+        for h in ("top", "bottom"):  # "instead of fighting": cross the word out, a second label would only repeat it
+            if negated(i, sc[h + "Title"]): sc[h + "Not"] = True; sc[h + "Plate"] = ""
+            elif sc[h + "Plate"] and negated(i, sc[h + "Plate"]): sc[h + "Plate"] = ""
+        if ty == "split" and {sc["top"], sc["bottom"]} & shown(i - 1):  # same picture twice in a row
+            keep = [h for h in ("top", "bottom") if not sc.get(h + "Not")]; ty, why = "photo", "picture was just shown"
+            a = keep[0] if keep else None; b = keep[1] if len(keep) > 1 else None
+            sc["title"], sc["titleAt"] = (sc[a + "Title"], sc[a + "At"]) if a else ("", sc["titleAt"])
+            sc["plate"], sc["plateAt"] = (sc[b + "Title"], sc[b + "At"]) if b else (sc[a + "Plate"], sc[a + "PlateAt"]) if a else ("", sc["plateAt"])
     if ty == "list":
         it = [dict(text=clean(x.get("text"), 18), at=cue(i, x.get("word"), 0.1 + 0.3 * k)) for k, x in enumerate(q.get("items") or []) if isinstance(x, dict) and clean(x.get("text"), 18)][:3]
         sc["items"] = sorted(it, key=lambda x: x["at"])
@@ -310,7 +381,7 @@ for i in range(N):
     if ty != "close" and pres is None and why == "no talking clip" and not sc["title"]: sc["title"] = ""
     if ty in ("photo", "number", "strike"):
         if sc["title"] or ty == "number":
-            cut, band, cx, tw, ty0 = subject(i, 6 if ty == "number" else len(sc["title"])); sc.update(band="low" if band == "none" else band, tx=cx, tw=tw, ty=ty0)
+            cut, band, cx, tw, ty0 = place(i, f"{sc.get('prefix') or ''}{sc.get('value', 0):,.{sc.get('decimals') or 0}f}{sc.get('suffix') or ''}" if ty == "number" else sc["title"], ty); sc.update(band="low" if band == "none" else band, tx=cx, tw=tw, ty=ty0)
             if cut: sc["cut"] = cut
             if band == "none" and ty == "photo": sc["title"] = ""  # a face fills the frame: words only in the plate below it
         if ty == "photo" and not sc.get("cut") and clips[i].startswith("http") and get(clips[i], f"{OUT}/k{i}.mp4", 50000): sc["clip"] = f"flow/k{i}.mp4"
