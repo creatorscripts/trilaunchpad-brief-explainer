@@ -106,7 +106,7 @@ for (let i = 0; i < plan.length; i++) {
   }
   scenes.push(sc);
 }
-const props = { title: p.title, titleSec: p.titleSec ?? 2.5, side: p.side === "L" ? "L" : "R", loop: "loop.mp4", bed: "bed.wav", scenes };
+const props = { title: p.title, titleSec: p.titleSec ?? 2.5, side: (p.opts?.side ?? p.side) === "L" ? "L" : "R", loop: "loop.mp4", bed: "bed.wav", scenes };
 fs.writeFileSync("props.json", JSON.stringify(props, null, 2));
 
 // mirror storyTimeline() for the bed + SFX cut list

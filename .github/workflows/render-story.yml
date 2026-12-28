@@ -22,7 +22,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 110
     env:
       PAGES_BASE: https://creatorscripts.github.io/trilaunchpad-brief-explainer
     steps:
@@ -84,6 +84,38 @@ jobs:
         run: |
           curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
             -d "{\"status\":\"finished\",\"type\":\"video\",\"video_url\":\"$VIDEO_URL\",\"passthrough\":\"$PASSTHROUGH\",\"renderer\":\"remotion-story\"}"
+
+      # FLOW style (Kai-inspired, 2026-12-28): one continuous camera, scene plan from the Make SCENE DIRECTOR.
+      # A/B phase: while scripts/flow-ab-left.txt is above 0, the same story is also rendered in Flow style to
+      # docs/renders/story/flow/<key>.mp4 and listed next to the current reel on docs/flow/index.html.
+      # Never sent on, never published. The counter goes down by one per finished Flow render.
+      - name: Flow version (A/B, render only)
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 55
+        env:
+          CP: ${{ toJSON(github.event.client_payload) }}
+          WD: ${{ github.event.inputs.payload }}
+        run: |
+          set -euo pipefail
+          { [ -z "$CP" ] || [ "$CP" = "null" ]; } && CP="$WD"
+          export CP
+          LEFT=$(cat scripts/flow-ab-left.txt 2>/dev/null || echo 0)
+          [ "$LEFT" -gt 0 ] || { echo "Flow A/B finished"; exit 0; }
+          [ "$CP" != "null" ] && [ "$(jq -r '.opts.plan // ""' <<<"$CP")" != "" ] || { echo "no scene plan"; exit 0; }
+          pip install -q faster-whisper "rembg[cpu]" opencv-python-headless
+          python3 scripts/prepare_flow.py
+          source flow.env
+          python3 scripts/make_bed.py public/flow/bed.wav "$FLOW_FRAMES" "$FLOW_CUTS" sync
+          npx remotion render src/index.ts FlowStory out/flow-raw.mp4 --props=flow-props.json --codec=h264 --crf=23 --concurrency=4
+          python3 scripts/add_sfx.py out/flow-raw.mp4 out/flow-sfx.mov "$FLOW_CUTS" brief flow-beats.txt || cp out/flow-raw.mp4 out/flow-sfx.mov
+          mkdir -p docs/renders/story/flow
+          ffmpeg -loglevel error -y -i out/flow-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/story/flow/$FILE"
+          python3 scripts/flow_page.py "$FILE"
+          echo $((LEFT - 1)) > scripts/flow-ab-left.txt
+          git add "docs/renders/story/flow/$FILE" docs/flow scripts/flow-ab-left.txt
+          git commit -qm "flow render: $RUN_KEY"
+          git pull --rebase -X theirs -q && git push -q
 
       # Render-only upgrade test: when scripts/story-test-next.txt holds "1", the next reel is also rendered
       # with beat-synced music + karaoke subtitles to docs/renders/story/test/. Never sent on, never published.

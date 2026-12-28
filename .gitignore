@@ -6,3 +6,7 @@ public/bed.wav
 payload.json
 props.json
 storyfilm/work/
+public/flow/
+flow-props.json
+flow-beats.txt
+flow.env
