@@ -255,7 +255,34 @@ const LabelSC: React.FC<{ text: string; top?: number }> = ({ text, top = 250 }) 
   );
 };
 
-const SubtitleSC: React.FC<{ text: string; len: number }> = ({ text, len }) => {
+const NUMBERED = /^(\d+\.)\s+(.*)$/;
+
+// Numbered name on one line, sitting right above the caption (since 2026-12-29).
+// At the top of the frame it covered the characters' faces.
+const LabelInline: React.FC<{ text: string }> = ({ text }) => {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const m = text.match(NUMBERED);
+  if (!m) return null;
+  const s = spring({ frame: frame - 2, fps, config: { damping: 9, stiffness: 180 } });
+  const base: React.CSSProperties = { fontFamily: SANS, fontWeight: 900, letterSpacing: 1, lineHeight: 1.12, color: "#FFE14D", textShadow: outline(4), fontSize: 58 };
+  return (
+    <div style={{ ...base, textAlign: "center", textWrap: "balance", marginBottom: 18 } as React.CSSProperties}>
+      {m[0].split(" ").map((w, i) => {
+        const p = i === 0 ? Math.min(1, Math.max(0, s * 1.5)) : wordP(frame, 3 + i * 3, 14);
+        return (
+          <React.Fragment key={i}>
+          <span style={{ display: "inline-block", opacity: p, transform: i === 0 ? `scale(${0.3 + 0.7 * s})` : `translateY(${(1 - p) * 34}px)`, filter: i > 0 && p < 0.99 ? `blur(${(1 - p) * 14}px)` : undefined }}>
+            {w}
+          </span>{" "}
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};
+
+const SubtitleSC: React.FC<{ text: string; len: number; label?: string }> = ({ text, len, label }) => {
   const frame = useCurrentFrame();
   if (!text) return null;
   // karaoke-fill-sync: words light up as they are spoken (timing spread by word length)
@@ -266,7 +293,9 @@ const SubtitleSC: React.FC<{ text: string; len: number }> = ({ text, len }) => {
   const span = Math.max(FPS, len - XF - 14 - t0);
   let acc = 0;
   return (
-    <div style={{ position: "absolute", bottom: 470, left: 90, right: 90, textAlign: "center", opacity: o, fontFamily: SANS, fontWeight: 800, fontSize: 50, lineHeight: 1.25, textShadow: outline(3) }}>
+    <div style={{ position: "absolute", bottom: 470, left: 60, right: 60, textAlign: "center" }}>
+      {label ? <LabelInline text={label} /> : null}
+      <div style={{ padding: "0 30px", opacity: o, fontFamily: SANS, fontWeight: 800, fontSize: 50, lineHeight: 1.25, textShadow: outline(3) }}>
       {words.map((w, i) => {
         const a = t0 + (acc / total) * span;
         acc += w.length + 1;
@@ -280,6 +309,7 @@ const SubtitleSC: React.FC<{ text: string; len: number }> = ({ text, len }) => {
           </span>
         );
       })}
+      </div>
     </div>
   );
 };
@@ -381,8 +411,8 @@ export const CastList: React.FC<CastListProps> = (p) => {
             })()
           ) : sc ? (
             <>
-              {i === 0 ? <CoverSC title={p.title} subline={p.subline} /> : <LabelSC text={s.label} />}
-              {i > 0 && <SubtitleSC text={s.sub} len={s.len} />}
+              {i === 0 ? <CoverSC title={p.title} subline={p.subline} /> : s.sub && NUMBERED.test(s.label) ? null : <LabelSC text={s.label} />}
+              {i > 0 && <SubtitleSC text={s.sub} len={s.len} label={NUMBERED.test(s.label) ? s.label : undefined} />}
             </>
           ) : (
             <>
