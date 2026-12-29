@@ -119,8 +119,9 @@ jobs:
             -d "{\"status\":\"finished\",\"type\":\"video\",\"video_url\":\"$VIDEO_URL\",\"passthrough\":\"$PASSTHROUGH\",\"renderer\":\"remotion-story-$STYLE\"}"
 
       # The reel is already handed off. A red run here is the alert that the backup style went out.
+      # Test records (run key starts with TEST-) are skipped, so a red run always means a real reel.
       - name: Alert when the old style was used
-        if: success() && env.STYLE == 'old'
+        if: success() && env.STYLE == 'old' && !startsWith(env.RUN_KEY, 'test-')
         run: |
           echo "::error::Flow render failed, the old style was published instead. See the step 'Flow style render'."
           exit 1
