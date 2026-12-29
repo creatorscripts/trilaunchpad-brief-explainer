@@ -49,6 +49,12 @@ rows = re.findall(r"^([^|\n]*)\|([^|\n]*)\|([^|\n]*)\|([^|\n]*)\|~\w+~\s*$", str
 N = len(rows)
 if N < 3: sys.exit(f"only {N} shots")
 clips = [c.strip() for c in str(p.get("clips") or "").split("|")] + [""] * N
+# a clip belongs to one shot: when clips fail, Make fills the gap with a neighbour's clip. Never play that, the shot has its own picture.
+for u in {c for c in clips if c and clips.count(c) > 1}:
+    own = [i for i in range(N) if len(rows[i][0].strip()) > 8 and rows[i][0].strip().replace("wan_", "") in u]
+    for i in range(N):
+        if clips[i] == u and i not in own: clips[i] = ""
+    print(f"borrowed clip dropped, kept for shot {[i + 1 for i in own] or 'none'}")
 talks = [c.strip() for c in str(p.get("talks") or "").split("|")] + [""] * 5
 keys = [int(k) for k in str(p.get("keys") or "").split(",") if k.strip().isdigit()]
 talk_for = {k: talks[j] for j, k in enumerate(keys) if talks[j].startswith("http")}
@@ -245,21 +251,23 @@ def place(i, text, kind="photo"):
 
 
 NEG = {"not", "no", "never", "without", "cannot", "cant", "dont", "doesnt", "isnt", "wont", "didnt", "arent", "nor"}
-def negated(i, text):
+def negated(i, text, beside=""):
     """True when the line says NOT this ("instead of fighting", "cannot measure readiness") and the words on screen would claim it"""
     n = lambda z: re.sub(r"[^a-z0-9]", "", str(z).lower()); L = [w for q in T[i]["words"] for w in ([q[0]] if len(q[3]) < 2 else q[3])]
     a, want = [n(w) for w in L], [n(w) for w in str(text).split() if n(w)]
-    if not want or NEG & set(want): return False
+    if not want or NEG & (set(want) | {n(w) for w in str(beside).split()}): return False  # the "no" is on screen too
     k = next((j for j in range(len(a)) if a[j] == want[0]), None)
     if k is None: return False
     for j in range(k - 1, max(-1, k - 6), -1):
         if re.search(r"[.,;:!?]$", L[j]) or a[j] in ("but", "and", "so"): return False
-        if a[j] in NEG: return not (j + 1 < len(a) and a[j + 1] in ("only", "just"))
+        if a[j] in NEG: return not {"only", "just"} & set(a[j + 1:k])
         if a[j] in ("of", "than") and j and a[j - 1] in ("instead", "rather"): return True
         if a[j] == "than" and j and a[j - 1] == "more": return not re.match(r"\d", a[j + 1] or "x") and a[j + 1] not in UNITS
     return False
 
 
+# words nobody can picture: never the big word on screen
+VAGUE = {"reason", "reasons", "content", "uncertain", "prioritize", "satisfying", "satisfied", "decision", "right", "ending", "stopping", "meaning", "change", "changed", "different"}
 QUAL = [("more", "than"), ("less", "than"), ("up", "to"), ("at", "least"), ("under",), ("over",), ("almost",), ("nearly",), ("about",), ("around",), ("only",), ("below",), ("above",)]
 def qualifier(i, k):
     """the word(s) right before number k of the line that change what it means: under 2 hours, almost 40 km"""
@@ -296,12 +304,41 @@ def presenter(src, name):
     open(f"{d}/n", "w").write(str(len(F))); return dict(dir=f"flow/{name}", n=len(F))
 
 
+def head(d, n):
+    """top of the head and chin of the cut-out presenter (y in the 1920 frame), so words can stay clear of it"""
+    tops, chins = [], []
+    for k in range(0, n, max(1, n // 8)):
+        a = cv2.imread(f"public/{d}/{k:03d}.webp", cv2.IMREAD_UNCHANGED); a = cv2.resize(a[:, :, 3], (270, 480)) > 128
+        w = a.sum(axis=1); ys = np.nonzero(w > 12)[0]
+        if not len(ys): continue
+        t0 = ys[0]; pk = t0 + int(np.argmax(w[t0:t0 + 110])); after = w[pk:pk + 110]; dip = pk + int(np.argmin(after)) if len(after) else t0 + 190
+        tops.append(t0 * 4); chins.append(dip * 4 if w[dip] < 0.75 * w[pk] else (t0 + 190) * 4)
+    return (int(min(tops)), int(np.median(chins))) if tops else (200, 1000)
+
+
 def num(v):
     try: return float(re.sub(r"[^0-9.\-]", "", str(v)))
     except ValueError: return None
 
 
-def spoken_numbers(i): return [float(re.sub(r"[^0-9.]", "", w[0]).strip(".") or -1) for w in T[i]["words"] if re.search(r"\d", w[0])] + [float(UNITS[z]) for w in T[i]["words"] for z in [re.sub(r"[^a-z]", "", w[0].lower())] if z in UNITS]
+ORD = {w: n + 1 for n, w in enumerate("first second third fourth fifth sixth seventh eighth ninth tenth".split())}
+def clock(i, text):
+    """a time such as 7:47:27 or 2:40, only when the line says every part of it, in order"""
+    text = str(text or "").strip()
+    if not re.fullmatch(r"\d{1,2}(:\d{2}){1,2}", text): return None
+    said = []
+    for w in T[i]["words"]:
+        for z in re.split(r"[\s-]+", w[0].lower()):
+            z = re.sub(r"[^a-z0-9]", "", z)
+            if z.isdigit() or z in UNITS or z in TENS: said.append((int(z) if z.isdigit() else UNITS.get(z, TENS.get(z)), w[1]))
+    want, at0, k = [int(x) for x in text.split(":")], None, 0
+    for v, tm in said:
+        if k < len(want) and v == want[k]: at0 = tm if k == 0 else at0; k += 1
+        elif k < len(want): k, at0 = (1, tm) if v == want[0] else (0, None)
+    return at0 if k == len(want) else None
+
+
+def spoken_numbers(i): return [float(ORD[z]) for w in T[i]["words"] for z in [re.sub(r"[^a-z]", "", w[0].lower())] if z in ORD] + [float(re.sub(r"[^0-9.]", "", w[0]).strip(".") or -1) for w in T[i]["words"] if re.search(r"\d", w[0])] + [float(UNITS[z]) for w in T[i]["words"] for z in [re.sub(r"[^a-z]", "", w[0].lower())] if z in UNITS]
 
 
 # ---------- scenes ----------
@@ -317,6 +354,43 @@ def shown(k):
     return {s["top"], s["bottom"]} if s["type"] == "split" else {s["left"], k - 1} if s["type"] == "compare" else set() if s["type"] in ("talk", "list", "close", "map") else {k}
 
 
+def word_near(i, t, lo, hi):
+    """start of the spoken word nearest to t, inside [lo, hi]"""
+    c = [w[1] for w in T[i]["words"] if lo <= w[1] <= hi]
+    return round(min(c, key=lambda x: abs(x - t)), 2) if c else None
+
+
+def change(i, ty, sc):
+    """second look inside one line, on a spoken word: nothing stays the same for more than about 3 s"""
+    s, e = T[i]["s"], T[i]["end"]; r = {}
+    if ty == "number":  # the line also says a full time (seven hours, forty-seven minutes, twenty-seven seconds): it takes over when spoken
+        W_ = T[i]["words"]; n = lambda z: re.sub(r"[^a-z0-9]", "", z.lower()); u = {n(w[0]): k for k, w in enumerate(W_)}
+        val = lambda k: int(n(W_[k][0])) if n(W_[k][0]).isdigit() else UNITS.get(n(W_[k][0]))
+        if all(x in u for x in ("hours", "minutes", "seconds")) and 0 < u["hours"] < u["minutes"] < u["seconds"]:
+            h, m, x = (val(u[z] - 1) for z in ("hours", "minutes", "seconds"))
+            if None not in (h, m, x) and sc.get("text") != f"{h}:{m:02d}:{x:02d}" and W_[u["hours"] - 1][1] > sc["titleAt"] + 0.9:
+                r["text2"], r["text2At"] = f"{h}:{m:02d}:{x:02d}", W_[u["hours"] - 1][1]
+                r["plate2"] = "finish time" if any(z.startswith("finish") for z in u) else ""
+    if ty in ("photo", "number") and e - s > 2.8 and "text2At" not in r:
+        a = max(sc["titleAt"], sc["plateAt"] if sc["plate"] else 0) if (sc["title"] or sc["plate"]) else 0
+        r["punchAt"] = word_near(i, a if s + 1.5 < a < e - 1.1 else s + 0.52 * (e - s), s + 1.3, e - 0.9)
+        F = faces(i)
+        if F: r["fx"], r["fy"] = int((F[0][0] + F[0][2]) / 2), int((F[0][1] + F[0][3]) / 2)
+        else:
+            subject(i, 6); ys, xs = np.nonzero(_m[i] > 128)
+            r["fx"], r["fy"] = (int(np.median(xs)), int(np.median(ys))) if 0.01 < len(xs) / _m[i].size < 0.8 else (540, 960)
+    if ty == "talk" and e - s > 3.2:
+        r["pipFrom"] = word_near(i, sc["plateAt"] if sc["plate"] and s + 1.9 < sc["plateAt"] < e - 1.2 else s + 0.55 * (e - s), s + 1.8, e - 1.2)
+    if ty == "close" and sc["titleAt"] - s > 2.4: r["pipTo"] = round(sc["titleAt"] - 0.55, 2)
+    if ty == "split":
+        b = sc["bottomAt"]; W_ = T[i]["words"]
+        c = [W_[k][1] for k in range(1, len(W_)) if re.search(r"[,;:.]$", W_[k - 1][0]) and sc["topAt"] + 0.5 < W_[k][1] <= b + 0.05]
+        x = c[-1] if c else b - 0.25
+        r["splitAt"] = round(x, 2) if x - s > 1.3 else round(s, 2)
+        sc["bottomAt"] = round(max(b, r["splitAt"] + 0.25), 2); sc["bottomPlateAt"] = round(max(sc["bottomPlateAt"], sc["bottomAt"] + 0.2), 2)
+    return {k: v for k, v in r.items() if v is not None}
+
+
 for i in range(N):
     q, L = scenes_in.get(i + 1, {}), T[i]
     ty = str(q.get("type") or "photo").lower().strip(); why = ""
@@ -325,12 +399,16 @@ for i in range(N):
               title=clean(q.get("title"), 14), titleAt=cue(i, q.get("title_word"), 0.2), plate=clean(q.get("plate"), 20), plateAt=cue(i, q.get("plate_word"), 0.55))
     n = q.get("number") if isinstance(q.get("number"), dict) else {}
     v = num(n.get("value")) if n.get("value") not in (None, "", 0) else None
+    if v is not None and str(n.get("suffix") or "") not in ("st", "nd", "rd", "th") and v <= 10 and v not in spoken_numbers(i)[len([1 for w in L["words"] if re.sub(r"[^a-z]", "", w[0].lower()) in ORD]):]: v = None  # "second" is a place, not a 2
     if v is not None and not any(abs(v - x) < 0.01 for x in spoken_numbers(i)): v = None  # never show a number the voice does not say
+    ck = clock(i, n.get("text")) if ty == "number" else None
+    if ck: v = 1.5; sc["text"] = str(n["text"]).strip()
     if ty == "number" and v == 1:  # a huge "1" says nothing: use the words
         ty, why, v = "photo", "one is a word", None; sc["title"] = sc["title"] or clean("one " + str(n.get("unit") or ""), 14)
     for a in ("title", "plate"):
-        if ty != "strike" and sc[a] and negated(i, sc[a]): print(f"   {i+1}: '{sc[a]}' dropped, the voice says NOT this"); sc[a] = ""
+        if ty != "strike" and sc[a] and negated(i, sc[a], sc["plate" if a == "title" else "title"]): print(f"   {i+1}: '{sc[a]}' dropped, the voice says NOT this"); sc[a] = ""
     if not sc["title"] and sc["plate"] and ty in ("photo", "talk") and len(sc["plate"]) <= 14: sc["title"], sc["titleAt"], sc["plate"] = sc["plate"], sc["plateAt"], ""
+    if ty in ("photo", "talk") and sc["title"].lower() in VAGUE: print(f"   {i+1}: '{sc['title']}' is too vague for a title"); sc["title"], sc["titleAt"], sc["plate"] = sc["plate"] if len(sc["plate"]) <= 14 and sc["plate"].lower() not in VAGUE else "", sc["plateAt"], ""
     pres = None
     if ty in PRES:
         if i + 1 in talk_for and get(talk_for[i + 1], f"{OUT}/talk{i}.mp4", 50000): pres = presenter(f"{OUT}/talk{i}.mp4", f"p{i}"); pres and pres.update(synced=True)
@@ -345,15 +423,17 @@ for i in range(N):
     if ty in ("number", "route") and v is not None:
         sc.update(value=v, decimals=0 if v == int(v) else 1, prefix=clean(n.get("prefix"), 2), suffix=clean(n.get("suffix"), 2), unit=clean(n.get("unit"), 9))
         k = next((k for k, w in enumerate(L["words"]) if (re.search(r"\d", w[0]) and abs(float(re.sub(r"[^0-9.]", "", w[0]).strip(".") or -1) - v) < 0.01) or UNITS.get(re.sub(r"[^a-z]", "", w[0].lower())) == v), None)
+        if ck: sc["titleAt"] = ck; sc["qual"] = clean(n.get("prefix"), 8) if clean(n.get("prefix"), 8).lower() in ("under", "over") else ""; sc["prefix"] = sc["suffix"] = ""
+        if k is None and not ck: k = next((k for k, w in enumerate(L["words"]) if ORD.get(re.sub(r"[^a-z]", "", w[0].lower())) == v), None)
         if k is not None: sc["titleAt"] = L["words"][k][1]; sc["qual"] = qualifier(i, k)
     if ty == "route": sc["steps"] = [clean(x, 16) for x in q["done"] if clean(x, 16)][:3]
     if ty == "map":
-        la, lo = num(q.get("lat")), num(q.get("lon")); place = clean(q.get("place"), 16); country = clean(q.get("country"), 18)
+        la, lo = num(q.get("lat")), num(q.get("lon")); town = clean(q.get("place"), 16); country = clean(q.get("country"), 18)
         r = subprocess.run(["node", "scripts/check-map.mjs", str(lo), str(la), str(q.get("country") or "")], capture_output=True, text=True).stdout.strip()
         said = " ".join(w[0] for w in L["words"]).lower()
-        if place and r and place.lower().split()[0] in said:
-            sc.update(place=place, country=country, lon=lo, lat=la, countryId=r); sc["titleAt"] = cue(i, place, 0.3); sc["plateAt"] = cue(i, country, 0) if country.lower().split()[0] in said else round(sc["titleAt"] + 0.45, 2)
-        else: ty, why = "photo", f"map not confirmed ({place}, {q.get('country')})"
+        if town and r and town.lower().split()[0] in said:
+            sc.update(place=town, country=clean(q.get("label"), 18) or country, lon=lo, lat=la, countryId=r); sc["titleAt"] = cue(i, town, 0.3); sc["plateAt"] = cue(i, country, 0) if country.lower().split()[0] in said else round(sc["titleAt"] + 0.45, 2)
+        else: ty, why = "photo", f"map not confirmed ({town}, {q.get('country')})"
     if ty == "compare":
         l = int(num(q.get("left_shot")) or 1) - 1
         sc.update(left=l if 0 <= l < i - 1 else 0, leftTag=clean(q.get("left_tag"), 16), leftAt=cue(i, q.get("left_word"), 0.25), rightTag=clean(q.get("right_tag"), 16), rightAt=cue(i, q.get("right_word"), 0.65))
@@ -362,12 +442,15 @@ for i in range(N):
         sc.update(top=g("top_shot"), bottom=g("bottom_shot"), topTitle=clean(q.get("top_title"), 14), topAt=cue(i, q.get("top_word"), 0.1), topPlate=clean(q.get("top_plate"), 18), topPlateAt=cue(i, q.get("top_plate_word"), 0.3),
                   bottomTitle=clean(q.get("bottom_title"), 14), bottomAt=cue(i, q.get("bottom_word"), 0.55), bottomPlate=clean(q.get("bottom_plate"), 18), bottomPlateAt=cue(i, q.get("bottom_plate_word"), 0.8))
         if sc["top"] == sc["bottom"]: sc["top"] = max(0, i - 1) if sc["bottom"] != i - 1 else i
+        for h in ("top", "bottom"):  # a label spoken before its word turns the meaning around ("champion / Luis left")
+            if sc[h + "Plate"] and sc[h + "PlateAt"] < sc[h + "At"] - 0.05: sc[h + "Plate"] = ""
         if not (sc["topTitle"] and sc["bottomTitle"]): ty, why = "photo", "split incomplete"
         for h in ("top", "bottom"):  # "instead of fighting": cross the word out, a second label would only repeat it
             if negated(i, sc[h + "Title"]): sc[h + "Not"] = True; sc[h + "Plate"] = ""
             elif sc[h + "Plate"] and negated(i, sc[h + "Plate"]): sc[h + "Plate"] = ""
-        if ty == "split" and {sc["top"], sc["bottom"]} & shown(i - 1):  # same picture twice in a row
-            keep = [h for h in ("top", "bottom") if not sc.get(h + "Not")]; ty, why = "photo", "picture was just shown"
+        vague = [h for h in ("top", "bottom") if sc[h + "Title"].lower() in VAGUE]
+        if ty == "split" and ({sc["top"], sc["bottom"]} & shown(i - 1) or vague):  # same picture twice in a row, or a half without a real word
+            keep = [h for h in ("top", "bottom") if not sc.get(h + "Not") and h not in vague]; ty, why = "photo", "vague word" if vague else "picture was just shown"
             a = keep[0] if keep else None; b = keep[1] if len(keep) > 1 else None
             sc["title"], sc["titleAt"] = (sc[a + "Title"], sc[a + "At"]) if a else ("", sc["titleAt"])
             sc["plate"], sc["plateAt"] = (sc[b + "Title"], sc[b + "At"]) if b else (sc[a + "Plate"], sc[a + "PlateAt"]) if a else ("", sc["plateAt"])
@@ -378,24 +461,28 @@ for i in range(N):
     if ty == "chat":
         se = L["s"] + 0.55 * (L["end"] - L["s"]); sc.update(message=clean(q.get("message"), 34), reply=clean(q.get("reply"), 32), sendAt=round(se, 2), replyAt=round(min(se + 0.75, L["end"] - 0.6), 2))
     if ty == "close": sc["titleAt"] = cue(i, "triathlon.mx", 0.6)
+    if i == 0 and ty == "photo" and sc["title"]: sc["titleAt"] = min(sc["titleAt"], 0.35)  # hook: words on screen at once
     if ty != "close" and pres is None and why == "no talking clip" and not sc["title"]: sc["title"] = ""
     if ty in ("photo", "number", "strike"):
         if sc["title"] or ty == "number":
-            cut, band, cx, tw, ty0 = place(i, f"{sc.get('prefix') or ''}{sc.get('value', 0):,.{sc.get('decimals') or 0}f}{sc.get('suffix') or ''}" if ty == "number" else sc["title"], ty); sc.update(band="low" if band == "none" else band, tx=cx, tw=tw, ty=ty0)
+            cut, band, cx, tw, ty0 = place(i, sc["text"] if sc.get("text") else f"{sc.get('prefix') or ''}{sc.get('value', 0):,.{sc.get('decimals') or 0}f}{sc.get('suffix') or ''}" if ty == "number" else sc["title"], ty); sc.update(band="low" if band == "none" else band, tx=cx, tw=tw, ty=ty0)
             if cut: sc["cut"] = cut
             if band == "none" and ty == "photo": sc["title"] = ""  # a face fills the frame: words only in the plate below it
         if ty == "photo" and not sc.get("cut") and clips[i].startswith("http") and get(clips[i], f"{OUT}/k{i}.mp4", 50000): sc["clip"] = f"flow/k{i}.mp4"
-    if ty in PRES: sc["presenter"] = pres
+    if ty in PRES:
+        sc["presenter"] = pres; pres["top"], pres["chin"] = head(pres["dir"], pres["n"])
+        F = faces(i); sc["low"] = any(f[1] < 640 and f[3] > 280 for f in F)  # a face where the words would go: put them low
+    sc.update(change(i, ty, sc))
     if ty == "split":
         for k, n in (("top", "topY"), ("bottom", "bottomY")):
             F = faces(sc[k]); c = (F[0][1] + F[0][3]) / 2 if F else 800; sc[n] = int(min(960, max(0, c - 250)))
     if sc["title"] and sc["plate"] and sc["plateAt"] < sc["titleAt"] and ty in ("photo", "talk"):  # first spoken words go on top
-        if len(sc["plate"]) <= 13: sc["title"], sc["plate"], sc["titleAt"], sc["plateAt"] = sc["plate"], sc["title"], sc["plateAt"], sc["titleAt"]
+        if len(sc["plate"]) <= (13 if ty == "photo" else 11): sc["title"], sc["plate"], sc["titleAt"], sc["plateAt"] = sc["plate"], sc["title"], sc["plateAt"], sc["titleAt"]
         else: sc["plateAt"] = round(sc["titleAt"] + 0.3, 2)
     sc["type"] = ty; sc = {k: v for k, v in sc.items() if v not in (None, "")}
     S.append(sc)
     if ty == "photo" or ty in ("number", "strike", "route", "talk"): pops += [sc["titleAt"]] * bool(sc.get("title") or sc.get("value")) + [sc["plateAt"]] * bool(sc.get("plate"))
-    pops += [sc[k] for k in ("leftAt", "rightAt", "topAt", "topPlateAt", "bottomAt", "bottomPlateAt", "sendAt", "replyAt") if k in sc] + [x["at"] for x in sc.get("items", [])] + ([sc["titleAt"]] if ty in ("map", "close") else [])
+    pops += [sc[k] for k in ("punchAt", "text2At", "pipFrom", "pipTo", "splitAt", "leftAt", "rightAt", "topAt", "topPlateAt", "bottomAt", "bottomPlateAt", "sendAt", "replyAt") if k in sc] + [x["at"] for x in sc.get("items", [])] + ([sc["titleAt"]] if ty in ("map", "close") else [])
     print(f"{i+1:2d} {ty:8s} {'(' + why + ')' if why else '':34s} {sc.get('title','')} | {sc.get('plate','')}")
 
 json.dump(dict(total=total, scenes=S, vo="flow/vo.wav", bed="flow/bed.wav"), open("flow-props.json", "w"), ensure_ascii=False)
