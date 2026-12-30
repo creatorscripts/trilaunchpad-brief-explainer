@@ -70,6 +70,7 @@ def check_plan(shots, plan, title):
             if ty not in ("big", "number", "plate", "strike", "quote", "stamp", "name") or not 2 <= len(text) <= (34 if ty in ("quote", "name") else 24): continue
             digits = [int(re.sub(r"\D", "", d)) for d in re.findall(r"\d[\d.,]*", text)]
             allowed = said[i] + (sum(said[:i], []) if ty == "strike" else [])
+            text = re.sub(r"^([¿¡]*)(\w)", lambda m: m[1] + m[2].upper(), text)
             words = [norm(x) for x in re.sub(r"[$+]?\d[\d.,]*%?", " ", text).split() if norm(x)]
             if any(x not in allowed for x in words) or any(d not in [v for v, _, _ in nums] for d in digits):
                 print(f"   {i+1}: '{text}' is not what the voice says, left out"); continue
