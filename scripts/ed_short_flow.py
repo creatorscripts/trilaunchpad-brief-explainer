@@ -60,7 +60,7 @@ def check_plan(shots, plan, title):
         raw = plan[i] if i < len(plan) and isinstance(plan[i], list) else []
         if i == 1 and title and all(norm(x) in said[1] for x in title.split()):
             raw = [dict(type="name", text=title, word=title.split()[0])] + [f for f in raw if norm(f.get("text")) not in norm(title) and norm(title) not in norm(f.get("text"))]
-        if not any(re.search(r"\d", str(f.get("text"))) for f in raw if isinstance(f, dict)):  # a price or a big count is always worth showing
+        if not giant and not any(re.search(r"\d", str(f.get("text"))) for f in raw if isinstance(f, dict)):  # a price or a big count is always worth showing
             for v, a, b in nums:
                 money = b + 1 < len(ws) and norm(ws[b + 1][0]) in ("pesos", "dolares")
                 if v >= 100 or money: raw = [dict(type="number", text=("$" if money else "") + f"{v:,}", word=ws[a][0])] + raw; break
@@ -80,7 +80,10 @@ def check_plan(shots, plan, title):
             k = next((k for k, w in enumerate(said[i]) if w == norm(f.get("word") or "")), None)
             if digits and k is None: k = nums[0][1]
             if k is None: k = next((k for k, w in enumerate(said[i]) if words and w == words[0]), len(ws) // 2)
-            items.append(dict(type=ty, text=text, at=max(0.0, ws[k][1] - 0.04), value=digits[0] if digits else 0))
+            if words and not digits and said[i][k] in words:                     # planned on the last word of the phrase: start with its first
+                k = next((q for q in range(len(ws)) if said[i][q:q + len(words)] == words), k)
+            at = 0.25 if ty == "strike" else max(0.0, ws[k][1] - 0.04)            # the crossed-out boast comes first, then the proof
+            items.append(dict(type=ty, text=text, at=at, value=digits[0] if digits else 0))
         items.sort(key=lambda f: f["at"])
         for a, b in zip(items, items[1:]): b["at"] = max(b["at"], a["at"] + 0.9)
         res.append(items)
@@ -160,8 +163,8 @@ def faces(im):
 
 
 class Shot:
-    def __init__(s, i, data, d, voice, fx):
-        s.i, s.d, s.voice, s.fx, s.words = i, d, voice, fx, data["words"]
+    def __init__(s, i, data, d, voice, fx, last=False):
+        s.last = last; s.i, s.d, s.voice, s.fx, s.words = i, d, voice, fx, data["words"]
         s.clip, path = False, f"{WORK}/v{i}.mp4"
         if data.get("clip"):
             try: fetch(data["clip"], path); s.length = probe(path); s.clip = True
@@ -204,7 +207,7 @@ class Shot:
             focus = (cx, (c[0][1] + c[1][1]) / 2) if both else c[-1]
         zoom = 1.26 if len(c) == 1 and big / s.w < 0.16 else 1.14
         if c and both: zoom = max(1.04, min(1.16, win * 0.97 / span))
-        when = next((f["at"] for f in reversed(s.fx) if f["at"] > 0.9), None)
+        when = next((f["at"] for f in reversed(s.fx) if f["at"] > 0.9), next((f["at"] + 2.1 for f in s.fx if f["type"] == "strike"), None))
         if when is None: when = min((w[1] for w in s.words if w[1] > s.voice * 0.45), default=s.voice / 2)
         s.punch = when; s.A, s.B = (cx, cy, 1.0), (focus[0], focus[1] + s.h * 0.06, zoom)
         if s.i % 3 == 2 and len(c) < 2: s.A, s.B = s.B, s.A       # sometimes it opens up instead
@@ -246,7 +249,8 @@ class Shot:
         """behind the character if every letter stays readable, else in front where there is no face, else not at all"""
         keep = []
         for n, f in enumerate(s.fx):
-            f["end"] = s.fx[n + 1]["at"] - 0.05 if n + 1 < len(s.fx) else s.d
+            f["end"] = s.fx[n + 1]["at"] - 0.05 if n + 1 < len(s.fx) else min(s.d, s.voice + 0.15) if s.last else s.d
+            f["end"] = min(f["end"], f["at"] + {"strike": 2.0, "name": 2.6}.get(f["type"], 99))
             B = s.face_boxes(f["at"], f["end"]); f["y"], f["behind"], f["k"] = None, False, 1.0; f["row"] = lines_of(f["text"], SANS, 190, 930, 2)[1]
             for most in ((2, 1) if f["type"] == "big" and " " in f["text"] else (2,)):          # two rows, else one row, behind the character
                 im = art(f["type"], f["text"], most); f["img"], (w, h) = ready(im), im.size
@@ -375,7 +379,7 @@ def main():
     S, starts, t = [], [], 0.0
     for i, s in enumerate(shots):
         voice = s["words"][-1][2]; d = round((voice + (TAIL if i == n - 1 else BEAT if i == kick - 1 else GAP)) * FPS) / FPS
-        fetch(s["audio"], f"{WORK}/a{i}.mp3"); q = Shot(i, s, d, voice, fx[i]); q.place(); q.free(); S.append(q); starts.append(t); t += d
+        fetch(s["audio"], f"{WORK}/a{i}.mp3"); q = Shot(i, s, d, voice, fx[i], i == n - 1); q.place(); q.free(); S.append(q); starts.append(t); t += d
         print(i + 1, "clip" if q.clip else "STILL", d, "punch", round(q.punch, 2), flush=True)
     total, cuts = t, starts[1:]
     caps = []
