@@ -479,12 +479,14 @@ for i in range(N):
         se = L["s"] + 0.55 * (L["end"] - L["s"]); sc.update(message=clean(q.get("message"), 34), reply=clean(q.get("reply"), 32), sendAt=round(se, 2), replyAt=round(min(se + 0.75, L["end"] - 0.6), 2))
     if ty == "close": sc["titleAt"] = cue(i, "triathlon.mx", 0.6)
     if i == 0:  # hook: all words on screen at once, the same words as on the cover
-        if HOOK_OK and ty in ("photo", "talk"): sc["title"], sc["plate"] = HOOK1, HOOK2
         sc["titleAt"] = min(sc["titleAt"], 0.35); sc["plateAt"] = min(sc["plateAt"], 1.0)
+        if HOOK_OK and ty in ("photo", "talk"): sc["title"], sc["plate"], sc["titleAt"], sc["plateAt"] = HOOK1, HOOK2, -0.6, 0.45  # line 1 is already there in frame 0 (TikTok cover)
     if ty != "close" and pres is None and why == "no talking clip" and not sc["title"]: sc["title"] = ""
     if ty in ("photo", "number", "strike"):
         if sc["title"] or ty == "number":
-            cut, band, cx, tw, ty0 = place(i, sc["text"] if sc.get("text") else f"{sc.get('prefix') or ''}{sc.get('value', 0):,.{sc.get('decimals') or 0}f}{sc.get('suffix') or ''}" if ty == "number" else sc["title"], ty); sc.update(band="low" if band == "none" else band, tx=cx, tw=tw, ty=ty0)
+            cut, band, cx, tw, ty0 = place(i, sc["text"] if sc.get("text") else f"{sc.get('prefix') or ''}{sc.get('value', 0):,.{sc.get('decimals') or 0}f}{sc.get('suffix') or ''}" if ty == "number" else sc["title"], ty)
+            if i == 0 and HOOK_OK and ty == "photo" and tw < 760 and max([f[3] for f in faces(0)], default=0) < 1190: cut, band, cx, tw, ty0 = None, "low", 540, 940, int(max(1100, max([f[3] for f in faces(0)], default=0) + 20))  # a narrow strip makes the hook too small
+            sc.update(band="low" if band == "none" else band, tx=cx, tw=tw, ty=ty0)
             if cut: sc["cut"] = cut
             if band == "none" and ty == "photo": sc["title"] = ""  # a face fills the frame: words only in the plate below it
         if ty == "photo" and not sc.get("cut") and clips[i].startswith("http") and get(clips[i], f"{OUT}/k{i}.mp4", 50000): sc["clip"] = f"flow/k{i}.mp4"
@@ -518,7 +520,7 @@ print(f"cover: {HOOK1} / {HOOK2} ({band}); all opening words on screen at {hook_
 
 json.dump(dict(total=total, scenes=S, vo="flow/vo.wav", bed="flow/bed.wav"), open("flow-props.json", "w"), ensure_ascii=False)
 cuts = [round((s["s"] + 0.05) * FPS) for s in S[1:]]
-open("flow-beats.txt", "w").write("\n".join(f"{x:.2f}" for x in sorted(set(pops))))
+open("flow-beats.txt", "w").write("\n".join(f"{x:.2f}" for x in sorted({max(0.05, x) for x in pops})))
 env = f"FLOW_FRAMES={round(total*FPS)}\nFLOW_CUTS={','.join(map(str, cuts))}\nHOOK_T={hook_t}\n"
 if os.environ.get("GITHUB_ENV"): open(os.environ["GITHUB_ENV"], "a").write(env)
 open("flow.env", "w").write(env)
