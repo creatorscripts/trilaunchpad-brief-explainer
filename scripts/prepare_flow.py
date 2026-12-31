@@ -480,7 +480,7 @@ for i in range(N):
     if ty == "close": sc["titleAt"] = cue(i, "triathlon.mx", 0.6)
     if i == 0:  # hook: all words on screen at once, the same words as on the cover
         sc["titleAt"] = min(sc["titleAt"], 0.35); sc["plateAt"] = min(sc["plateAt"], 1.0)
-        if HOOK_OK and ty in ("photo", "talk"): sc["title"], sc["plate"], sc["titleAt"], sc["plateAt"] = HOOK1, HOOK2, -0.6, 0.45  # line 1 is already there in frame 0 (TikTok cover)
+        if HOOK_OK and ty in ("photo", "talk"): sc["title"], sc["plate"], sc["titleAt"], sc["plateAt"] = HOOK1, HOOK2, -0.6, 0.45; sc["hook"] = True  # line 1 is already there in frame 0 (TikTok cover)
     if ty != "close" and pres is None and why == "no talking clip" and not sc["title"]: sc["title"] = ""
     if ty in ("photo", "number", "strike"):
         if sc["title"] or ty == "number":
