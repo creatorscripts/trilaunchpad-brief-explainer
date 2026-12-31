@@ -59,8 +59,9 @@ talks = [c.strip() for c in str(p.get("talks") or "").split("|")] + [""] * 5
 keys = [int(k) for k in str(p.get("keys") or "").split(",") if k.strip().isdigit()]
 talk_for = {k: talks[j] for j, k in enumerate(keys) if talks[j].startswith("http")}
 beats = {int(a): b.strip() for a, b in re.findall(r"^(\d+)\.\s*\[[^\]]*\]\s*(.*?)\s*(?:\(voice speed[^)]*\))?\s*$", str(opts.get("beats") or ""), re.M)}
-plan = opts.get("plan")
+plan, cover_in = opts.get("plan"), ""
 if isinstance(plan, str):
+    plan, _, cover_in = plan.partition("#COVER#")  # Make 5009504 COVER HOOK adds: #COVER# line 1 | line 2
     m = re.search(r"\{.*\}", plan, re.S); plan = json.loads(m.group(0)) if m else {}
 scenes_in = {}
 for k, s in enumerate((plan or {}).get("scenes") or []):
@@ -69,9 +70,8 @@ if not scenes_in: sys.exit("no scene plan")
 
 
 def hook_lines():
-    """Hook for the Instagram cover and the opening: two short lines from the SCENE DIRECTOR. -> (line1, line2, True), or the grid title and False."""
-    c = (plan or {}).get("cover"); c = c if isinstance(c, dict) else {}
-    a, b = (re.sub(r"\s+", " ", str(c.get(k) or "")).strip().strip("\"'").rstrip(".,;:") for k in ("line1", "line2"))
+    """Hook for the Instagram cover and the opening: two short lines from the COVER HOOK step in Make. -> (line1, line2, True), or the grid title and False."""
+    a, b = (re.sub(r"\s+", " ", x).strip().strip("\"'").rstrip(".,;:") for x in (cover_in.strip().split("\n")[0] + "|").split("|")[:2])
     ws = (a + " " + b).split(); said = " ".join(beats.values()).lower()
     why = ("missing" if not (a and b) else "too long" if len(a) > 17 or len(b) > 19 or not 3 <= len(ws) <= 7 else
            "race brand" if any(re.search(x, a + " " + b, re.I) for x, _ in BRAND) else
