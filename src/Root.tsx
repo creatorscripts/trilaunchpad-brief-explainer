@@ -6,7 +6,7 @@ import props from "../sample-props.json";
 import castProps from "../sample-castlist.json";
 import { StoryReel, storyTimeline } from "./StoryReel";
 import { BriefKallaway } from "./Kallaway";
-import { FlowStory, flowFrames } from "./FlowStory";
+import { FlowCover, FlowStory, flowFrames } from "./FlowStory";
 import flowProps from "../sample-flow.json";
 import storyProps from "../sample-story.json";
 
@@ -61,6 +61,15 @@ export const Root: React.FC = () => (
       width={1080}
       height={1920}
       defaultProps={flowProps as any}
+    />
+    <Composition
+      id="FlowCover"
+      component={FlowCover as any}
+      durationInFrames={1}
+      fps={30}
+      width={1080}
+      height={1920}
+      defaultProps={{ scene: flowProps.scenes[0], line1: "One race", line2: "isn't final", band: "top" } as any}
     />
   </>
 );

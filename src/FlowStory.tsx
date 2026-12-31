@@ -389,3 +389,17 @@ export const FlowStory: React.FC<FlowProps> = (p) => {
     </AbsoluteFill>
   );
 };
+
+// Instagram cover: the opening picture with the full hook, inside the 3:4 area the profile grid shows (y 240 to 1680)
+export type CoverProps = { scene: FlowScene; line1: string; line2: string; band: "top" | "low" };
+export const FlowCover: React.FC<CoverProps> = ({ scene, line1, line2, band }) => {
+  const a = fit(line1, 210, 960), b = Math.min(170, 900 / Math.max(1, line2.length * 0.5 + 0.6)), y = band === "top" ? 300 : 1610 - a - b * 1.3;
+  return (
+    <AbsoluteFill style={{ background: CREAM, overflow: "hidden" }}>
+      <Scene all={[scene]} i={0} t={scene.type === "talk" ? 0.9 : 0.5} depth={0} />
+      <AbsoluteFill style={{ background: band === "top" ? "linear-gradient(rgba(12,18,22,.5) 20%, rgba(12,18,22,0) 48%)" : "linear-gradient(rgba(12,18,22,0) 50%, rgba(12,18,22,.62) 72%)" }} />
+      <Title t={9} at={0} text={line1} y={y} size={a} />
+      {line2 && <Plate t={9} at={0} text={line2} cx={540} y={y + a + 14} size={b} />}
+    </AbsoluteFill>
+  );
+};
