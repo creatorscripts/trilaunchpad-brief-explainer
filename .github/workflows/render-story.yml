@@ -68,6 +68,9 @@ jobs:
           ffmpeg -loglevel error -y -i out/flow-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart out/flow-final.mp4
           python3 scripts/check_flow.py out/flow-final.mp4 "$(python3 -c "print($FLOW_FRAMES/30)")"
           echo "FLOW_OK=1" >> "$GITHUB_ENV"
+          # Instagram cover (cover_url in Make 4916205): full hook on the opening picture; backup = the exact frame where all hook words are on screen
+          npx remotion still src/index.ts FlowCover out/cover.jpg --props=flow-cover.json --image-format=jpeg --jpeg-quality=90 \
+            || ffmpeg -loglevel error -y -ss "$HOOK_T" -i out/flow-final.mp4 -frames:v 1 -q:v 2 out/cover.jpg || echo "::warning::no cover image, Instagram uses the frame time"
 
       # Old style: only when the Flow render failed, had no scene plan, or did not pass the check.
       - name: Music bed (old style, backup)
@@ -93,6 +96,9 @@ jobs:
             ffmpeg -loglevel error -y -i "$SRC" -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/story/$FILE"; STYLE=old
           fi
           echo "STYLE=$STYLE" >> "$GITHUB_ENV"
+          COVER="docs/renders/story/${FILE%.mp4}.jpg"  # same name as the video: Make looks for it there
+          if [ "$STYLE" = "old" ]; then ffmpeg -loglevel error -y -ss 1 -i "docs/renders/story/$FILE" -frames:v 1 -q:v 2 out/cover.jpg || rm -f out/cover.jpg; fi
+          if [ -s out/cover.jpg ]; then cp out/cover.jpg "$COVER"; git add "$COVER"; fi
           git config user.name "brief-explainer-bot"
           git config user.email "brief-explainer-bot@users.noreply.github.com"
           git add "docs/renders/story/$FILE"

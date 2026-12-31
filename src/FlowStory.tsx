@@ -32,6 +32,7 @@ export type FlowScene = {
   message?: string; reply?: string; sendAt?: number; replyAt?: number; // chat
   presenter?: { dir: string; n: number; synced: boolean; top?: number; chin?: number }; // head top and chin, y in the frame
   text?: string; text2?: string; text2At?: number; plate2?: string; low?: boolean; // number: a time such as 7:47:27; low: a face stands where the words would go
+  hook?: boolean; // opening: title + plate are one sentence and always stand together
   punchAt?: number; fx?: number; fy?: number; pipFrom?: number; pipTo?: number; splitAt?: number; // second look inside one line
 };
 export type FlowProps = { total: number; scenes: FlowScene[]; vo: string; bed?: string };
@@ -319,6 +320,10 @@ const Talk: React.FC<Ctx & { close?: boolean }> = (c) => {
         <Presenter t={t} sc={sc} style={tf(mx(st.a, a2, k), mx(st.s * (1 + 0.03 * q), s2, k))} />
       </Card>
       {close ? <Plate t={t} at={sc.titleAt + 0.35} text=".mx" x={735} y={320 + ts * 0.9} size={130} rot={-3} />
+        : sc.hook ? <>
+          <div style={{ opacity: 1 - cl(k * 2.5) }}><Plate t={t} at={sc.plateAt} text={sc.plate || ""} cx={540} y={Math.min(1350, Math.max(1290, st.chinY + 36))} size={110} /></div>
+          {k > 0.4 && <div style={{ opacity: cl((k - 0.4) * 2.5) }}><Title t={9} at={0} text={title} y={sc.low ? 800 : 320} size={fit(title, 170)} /><Plate t={9} at={0} text={sc.plate || ""} cx={540} y={(sc.low ? 800 : 320) + fit(title, 170) + 10} size={110} /></div>}
+        </>
         : sc.pipFrom && t > sc.pipFrom - 0.1 ? <Plate t={t} at={Math.max(sc.plateAt, sc.pipFrom + 0.1)} text={sc.plate || ""} cx={540} y={sc.low ? 860 : 330} size={Math.min(130, z)} />
         : sc.pipFrom ? null : <Plate t={t} at={sc.plateAt} text={sc.plate || ""} cx={540} y={Math.min(1350, Math.max(1290, st.chinY + 36))} size={96} />}
       {!(close && t > sc.titleAt - 0.05) && <SCap {...c} y={mx(Math.min(1590, Math.max(1500, st.chinY + 45)), 1500, k)} />}
@@ -386,6 +391,20 @@ export const FlowStory: React.FC<FlowProps> = (p) => {
       {body}
       <Audio src={staticFile(p.vo)} />
       {p.bed ? <Audio src={staticFile(p.bed)} volume={0.3} /> : null}
+    </AbsoluteFill>
+  );
+};
+
+// Instagram cover: the opening picture with the full hook, inside the 3:4 area the profile grid shows (y 240 to 1680)
+export type CoverProps = { scene: FlowScene; line1: string; line2: string; band: "top" | "low" };
+export const FlowCover: React.FC<CoverProps> = ({ scene, line1, line2, band }) => {
+  const a = fit(line1, 210, 960), b = Math.min(170, 900 / Math.max(1, line2.length * 0.5 + 0.6)), y = band === "top" ? 300 : 1610 - a - b * 1.3;
+  return (
+    <AbsoluteFill style={{ background: CREAM, overflow: "hidden" }}>
+      <Scene all={[{ ...scene, band }]} i={0} t={scene.type === "talk" ? 0.9 : 0.5} depth={0} />
+      <AbsoluteFill style={{ background: band === "top" ? "linear-gradient(rgba(12,18,22,.25) 25%, rgba(12,18,22,0) 45%)" : "linear-gradient(rgba(12,18,22,0) 55%, rgba(12,18,22,.3) 75%)" }} />
+      <Title t={9} at={0} text={line1} y={y} size={a} />
+      {line2 && <Plate t={9} at={0} text={line2} cx={540} y={y + a + 14} size={b} />}
     </AbsoluteFill>
   );
 };

@@ -59,13 +59,30 @@ talks = [c.strip() for c in str(p.get("talks") or "").split("|")] + [""] * 5
 keys = [int(k) for k in str(p.get("keys") or "").split(",") if k.strip().isdigit()]
 talk_for = {k: talks[j] for j, k in enumerate(keys) if talks[j].startswith("http")}
 beats = {int(a): b.strip() for a, b in re.findall(r"^(\d+)\.\s*\[[^\]]*\]\s*(.*?)\s*(?:\(voice speed[^)]*\))?\s*$", str(opts.get("beats") or ""), re.M)}
-plan = opts.get("plan")
+plan, cover_in = opts.get("plan"), ""
 if isinstance(plan, str):
+    plan, _, cover_in = plan.partition("#COVER#")  # Make 5009504 COVER HOOK adds: #COVER# line 1 | line 2
     m = re.search(r"\{.*\}", plan, re.S); plan = json.loads(m.group(0)) if m else {}
 scenes_in = {}
 for k, s in enumerate((plan or {}).get("scenes") or []):
     if isinstance(s, dict): scenes_in[int(s.get("shot") or k + 1)] = s
 if not scenes_in: sys.exit("no scene plan")
+
+
+def hook_lines():
+    """Hook for the Instagram cover and the opening: two short lines from the COVER HOOK step in Make. -> (line1, line2, True), or the grid title and False."""
+    a, b = (re.sub(r"\s+", " ", x).strip().strip("\"'").rstrip(".,;:") for x in (cover_in.strip().split("\n")[0] + "|").split("|")[:2])
+    ws = (a + " " + b).split(); said = " ".join(beats.values()).lower()
+    why = ("missing" if not (a and b) else "too long" if len(a) > 17 or len(b) > 19 or not 3 <= len(ws) <= 7 else
+           "race brand" if any(re.search(x, a + " " + b, re.I) for x, _ in BRAND) else
+           "number not in the story" if any(re.sub(r"\D", "", w) not in re.sub(r"(?<=\d)[,:.](?=\d)", "", said) for w in ws if re.search(r"\d", w)) else "")
+    if not why: return a, b, True
+    print("cover hook not used:", why, "|", a, "|", b)
+    w = re.sub(r"\s+", " ", str(p.get("title") or "")).strip()
+    for x, y in BRAND: w = re.sub(x, y, w, flags=re.I)
+    w = w.split()[:6]; k = min(range(1, len(w)), key=lambda k: abs(len(" ".join(w[:k])) - len(" ".join(w[k:])))) if len(w) > 1 else len(w)
+    return " ".join(w[:k]), " ".join(w[k:]), False
+HOOK1, HOOK2, HOOK_OK = hook_lines()
 
 # ---------- pictures ----------
 def still(i):
@@ -461,11 +478,15 @@ for i in range(N):
     if ty == "chat":
         se = L["s"] + 0.55 * (L["end"] - L["s"]); sc.update(message=clean(q.get("message"), 34), reply=clean(q.get("reply"), 32), sendAt=round(se, 2), replyAt=round(min(se + 0.75, L["end"] - 0.6), 2))
     if ty == "close": sc["titleAt"] = cue(i, "triathlon.mx", 0.6)
-    if i == 0 and ty == "photo" and sc["title"]: sc["titleAt"] = min(sc["titleAt"], 0.35)  # hook: words on screen at once
+    if i == 0:  # hook: all words on screen at once, the same words as on the cover
+        sc["titleAt"] = min(sc["titleAt"], 0.35); sc["plateAt"] = min(sc["plateAt"], 1.0)
+        if HOOK_OK and ty in ("photo", "talk"): sc["title"], sc["plate"], sc["titleAt"], sc["plateAt"] = HOOK1, HOOK2, -0.6, 0.45; sc["hook"] = True  # line 1 is already there in frame 0 (TikTok cover)
     if ty != "close" and pres is None and why == "no talking clip" and not sc["title"]: sc["title"] = ""
     if ty in ("photo", "number", "strike"):
         if sc["title"] or ty == "number":
-            cut, band, cx, tw, ty0 = place(i, sc["text"] if sc.get("text") else f"{sc.get('prefix') or ''}{sc.get('value', 0):,.{sc.get('decimals') or 0}f}{sc.get('suffix') or ''}" if ty == "number" else sc["title"], ty); sc.update(band="low" if band == "none" else band, tx=cx, tw=tw, ty=ty0)
+            cut, band, cx, tw, ty0 = place(i, sc["text"] if sc.get("text") else f"{sc.get('prefix') or ''}{sc.get('value', 0):,.{sc.get('decimals') or 0}f}{sc.get('suffix') or ''}" if ty == "number" else sc["title"], ty)
+            if i == 0 and HOOK_OK and ty == "photo" and tw < 760 and max([f[3] for f in faces(0)], default=0) < 1190: cut, band, cx, tw, ty0 = None, "low", 540, 940, int(max(1100, max([f[3] for f in faces(0)], default=0) + 20))  # a narrow strip makes the hook too small
+            sc.update(band="low" if band == "none" else band, tx=cx, tw=tw, ty=ty0)
             if cut: sc["cut"] = cut
             if band == "none" and ty == "photo": sc["title"] = ""  # a face fills the frame: words only in the plate below it
         if ty == "photo" and not sc.get("cut") and clips[i].startswith("http") and get(clips[i], f"{OUT}/k{i}.mp4", 50000): sc["clip"] = f"flow/k{i}.mp4"
@@ -485,10 +506,22 @@ for i in range(N):
     pops += [sc[k] for k in ("punchAt", "text2At", "pipFrom", "pipTo", "splitAt", "leftAt", "rightAt", "topAt", "topPlateAt", "bottomAt", "bottomPlateAt", "sendAt", "replyAt") if k in sc] + [x["at"] for x in sc.get("items", [])] + ([sc["titleAt"]] if ty in ("map", "close") else [])
     print(f"{i+1:2d} {ty:8s} {'(' + why + ')' if why else '':34s} {sc.get('title','')} | {sc.get('plate','')}")
 
+# ---------- Instagram cover: the opening picture with the full hook ----------
+z = {k: v for k, v in S[0].items() if k in ("s", "e", "img", "presenter", "low")}; z.update(type="talk" if z.get("presenter") else "photo", words=[], titleAt=99, plateAt=99)
+if z["type"] == "talk": band = "low"  # words under the chin
+else:
+    if 0 not in _m: subject(0, 6)
+    F, m = faces(0), _m[0] > 128
+    cost = {b: m[a:c, 80:1000].mean() + 5 * any(f[1] < c and f[3] > a for f in F) for b, a, c in (("top", 270, 680), ("low", 1120, 1560))}
+    band = "low" if cost["low"] + 0.1 < cost["top"] else "top"
+json.dump(dict(scene=z, line1=HOOK1, line2=HOOK2, band=band), open("flow-cover.json", "w"), ensure_ascii=False)
+hook_t = round(min(S[0]["e"] - 0.4, max(S[0]["titleAt"] if S[0].get("title") or S[0].get("value") else 0, S[0]["plateAt"] if S[0].get("plate") else 0) + 0.7), 2)
+print(f"cover: {HOOK1} / {HOOK2} ({band}); all opening words on screen at {hook_t}s")
+
 json.dump(dict(total=total, scenes=S, vo="flow/vo.wav", bed="flow/bed.wav"), open("flow-props.json", "w"), ensure_ascii=False)
 cuts = [round((s["s"] + 0.05) * FPS) for s in S[1:]]
-open("flow-beats.txt", "w").write("\n".join(f"{x:.2f}" for x in sorted(set(pops))))
-env = f"FLOW_FRAMES={round(total*FPS)}\nFLOW_CUTS={','.join(map(str, cuts))}\n"
+open("flow-beats.txt", "w").write("\n".join(f"{x:.2f}" for x in sorted({max(0.05, x) for x in pops})))
+env = f"FLOW_FRAMES={round(total*FPS)}\nFLOW_CUTS={','.join(map(str, cuts))}\nHOOK_T={hook_t}\n"
 if os.environ.get("GITHUB_ENV"): open(os.environ["GITHUB_ENV"], "a").write(env)
 open("flow.env", "w").write(env)
 print("types:", ", ".join(sorted({s["type"] for s in S})), "| length", total)
