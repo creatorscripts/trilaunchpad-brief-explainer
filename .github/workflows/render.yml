@@ -19,7 +19,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 80
     env:
       PAGES_BASE: https://creatorscripts.github.io/trilaunchpad-brief-explainer
       # Since 2027-01-01 the reel (A) is the Flow style with the founder cartoon; the classic style is rendered too and
@@ -42,9 +42,6 @@ jobs:
           pip install -q "earshot @ git+https://github.com/Leonxlnx/earshot@7a7f7c5c70d4a763a1eca4b3666af7c77e313f97" || echo "earshot install failed; renders without sound effects"
 
       - name: Prepare payload and assets
-        env:
-          CP: ${{ toJSON(github.event.client_payload) }}
-          WD: ${{ github.event.inputs.payload }}
         run: node scripts/prepare.mjs
 
       - name: Music bed
@@ -59,12 +56,17 @@ jobs:
 
       - name: Flow style render
         continue-on-error: true
-        timeout-minutes: 25
+        timeout-minutes: 50
         run: |
           set -euo pipefail
           pip install -q opencv-python-headless pillow
           python3 -c "import json,sys; sys.exit(0 if len(json.load(open('props.json')).get('words') or []) > 20 else 1)" || pip install -q faster-whisper
           python3 scripts/prepare_brief_flow.py
+          # the founder speaks his lines: lip sync, quality check, one retry, else mouth closed. Own environment: the face tracker needs numpy 1 and Python 3.12.
+          (sudo apt-get install -y -qq libgl1 libegl1 libgles2 >/dev/null; pip install -q uv && uv venv -q --python 3.12 /tmp/host && uv pip install -q --python /tmp/host/bin/python mediapipe==0.10.21 "numpy<2") || echo "::warning::face tracker not installed"
+          HP=python3; /tmp/host/bin/python -c "import mediapipe, cv2" 2>/dev/null && HP=/tmp/host/bin/python || LIPSYNC=
+          LIPSYNC="$LIPSYNC" $HP scripts/host_lipsync.py
+          cat host.env >> "$GITHUB_ENV"
           source brief-flow.env
           python3 scripts/make_bed.py public/bf/bed.wav "$BF_FRAMES" "$BF_CUTS" sync
           npx remotion render src/index.ts FlowStory out/bf-raw.mp4 --props=brief-flow-props.json --codec=h264 --crf=23 --concurrency=4
@@ -161,7 +163,7 @@ jobs:
         if: success() && env.CALLBACK != ''
         run: |
           curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
-            -d "{\"action\":\"rendered\",\"run_key\":\"$RUN_KEY\",\"status\":\"rendered\",\"video_url\":\"$VIDEO_URL\",\"bytes\":$BYTES,\"duration\":$DURATION,\"video_url_b\":\"${VIDEO_URL_B:-}\",\"rate_a\":\"${RATE_A:-}\",\"rate_b\":\"${RATE_B:-}\",\"style\":\"${STYLE:-old}\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
+            -d "{\"action\":\"rendered\",\"run_key\":\"$RUN_KEY\",\"status\":\"rendered\",\"video_url\":\"$VIDEO_URL\",\"bytes\":$BYTES,\"duration\":$DURATION,\"video_url_b\":\"${VIDEO_URL_B:-}\",\"rate_a\":\"${RATE_A:-}\",\"rate_b\":\"${RATE_B:-}\",\"style\":\"${STYLE:-old}\",\"host\":\"${HOST:-}\",\"host_note\":\"${HOST_NOTE:-}\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
 
       - name: Callback (failure)
         if: failure() && env.CALLBACK != ''
