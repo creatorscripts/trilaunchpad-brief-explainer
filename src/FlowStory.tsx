@@ -38,7 +38,8 @@ export type FlowScene = {
 export type FlowProps = { total: number; scenes: FlowScene[]; vo: string; bed?: string };
 
 const W = 1080, H = 1920;
-const CREAM = "#F3ECE0", INK = "#1E2B2F", TERRA = "#C65D3B", TEAL = "#2E7F86";
+// triathlon.mx colors (theme tokens --tl-*). Site rule: coral and teal always carry INK text, never white.
+const CREAM = "#F9F6F1", INK = "#060C0F", CORAL = "#FF6B6B", TEAL = "#4ECDC4", TEAL_DEEP = "#008F89";
 const SANS = "Inter, sans-serif", SERIF = "Fraunces, serif";
 export const flowFrames = (p: FlowProps) => Math.max(30, Math.round(p.total * 30));
 
@@ -72,12 +73,12 @@ const Title: React.FC<{ t: number; at: number; text: string; x?: number; y: numb
     {text.split("").map((c, i) => { const p = out((t - at - i * 0.025) / 0.45); return <span key={i} style={{ display: "inline-block", whiteSpace: "pre", transform: `translateY(${(1 - p) * size * 0.7}px)`, opacity: cl(p * 1.6), filter: p < 0.7 ? `blur(${(0.7 - p) * 12}px)` : undefined }}>{c}</span>; })}
   </div>
 );
-const Plate: React.FC<{ t: number; at: number; text: string; x?: number; cx?: number; y: number; size?: number; bg?: string; rot?: number }> = ({ t, at, text, x, cx, y, size = 92, bg = TERRA, rot = -2 }) => {
+const Plate: React.FC<{ t: number; at: number; text: string; x?: number; cx?: number; y: number; size?: number; bg?: string; rot?: number }> = ({ t, at, text, x, cx, y, size = 92, bg = CORAL, rot = -2 }) => {
   if (!text || t < at) return null;
   const p = out((t - at) / 0.4), s = Math.min(size, 900 / Math.max(1, text.length * 0.5 + 0.6));
   return (
     <div style={{ position: "absolute", left: cx !== undefined ? cx : x, top: y, transform: `${cx !== undefined ? "translateX(-50%) " : ""}rotate(${rot}deg)`, clipPath: `inset(-10% ${(1 - p) * 100}% -10% 0)` }}>
-      <span style={{ display: "inline-block", padding: `${s * 0.05}px ${s * 0.26}px ${s * 0.16}px`, background: bg, color: "#fff", fontFamily: SERIF, fontStyle: "italic", fontWeight: 600, fontSize: s, lineHeight: 1.05, letterSpacing: -s * 0.02, whiteSpace: "nowrap" }}>{text}</span>
+      <span style={{ display: "inline-block", padding: `${s * 0.05}px ${s * 0.26}px ${s * 0.16}px`, background: bg, color: INK, fontFamily: SERIF, fontStyle: "italic", fontWeight: 600, fontSize: s, lineHeight: 1.05, letterSpacing: -s * 0.02, whiteSpace: "nowrap" }}>{text}</span>
     </div>
   );
 };
@@ -165,7 +166,7 @@ const BigNumber: React.FC<Ctx> = (c) => {
       {sc.cut && <Img src={staticFile(sc.cut)} style={{ ...full, transformOrigin: "50% 80%", transform: `scale(${1.035 + 0.075 * q})` }} />}
       {sc.qual && <Plate t={t} at={a - 0.2} text={sc.qual} cx={cx} y={y - 128} size={92} bg={TEAL} />}
       {sc.unit && <Plate t={t} at={a + 0.25} text={sc.unit} cx={cx} y={y + size * 0.86 + 10} size={top ? 104 : 84} />}
-      {sc.plate && (top || !sc.unit) && <Plate t={t} at={sc.plateAt} text={sc.plate} cx={cx} y={y + size * 0.86 + (sc.unit ? 150 : 10)} size={78} bg={sc.unit ? TEAL : TERRA} rot={2} />}
+      {sc.plate && (top || !sc.unit) && <Plate t={t} at={sc.plateAt} text={sc.plate} cx={cx} y={y + size * 0.86 + (sc.unit ? 150 : 10)} size={78} bg={sc.unit ? TEAL : CORAL} rot={2} />}
       </AbsoluteFill>
       <SCap {...c} />
     </AbsoluteFill>
@@ -179,7 +180,7 @@ const Strike: React.FC<Ctx> = (c) => {
       <Img src={staticFile(sc.img)} style={{ ...full, transform: `scale(${1.03 + 0.03 * q})` }} />
       <AbsoluteFill style={{ background: "linear-gradient(rgba(12,18,22,.6), rgba(12,18,22,0) 50%, rgba(12,18,22,.4))" }} />
       <Title t={t} at={sc.titleAt} text={sc.title || ""} x={2 * cx - 1080} y={y} size={size} />
-      <div style={{ position: "absolute", left: cx - wpx / 2, top: y + size * 0.44, width: wpx * st, height: Math.max(16, size * 0.085), background: TERRA, transform: "rotate(-3deg)", transformOrigin: "0 50%" }} />
+      <div style={{ position: "absolute", left: cx - wpx / 2, top: y + size * 0.44, width: wpx * st, height: Math.max(16, size * 0.085), background: CORAL, transform: "rotate(-3deg)", transformOrigin: "0 50%" }} />
       {sc.cut && <Img src={staticFile(sc.cut)} style={{ ...full, transformOrigin: "50% 100%", transform: `scale(${1.035 + 0.08 * q})` }} />}
       {sc.plate && <Plate t={t} at={sc.plateAt + 0.15} text={sc.plate} cx={cx} y={y + size * 0.95 + 14} size={top ? 104 : 84} rot={-3} />}
       <SCap {...c} />
@@ -197,10 +198,10 @@ const Route: React.FC<Ctx> = (c) => {
     <AbsoluteFill>
       <Paper />
       <svg width={W} height={H} style={{ position: "absolute" }}>
-        <line x1={170} x2={170} y1={y0} y2={mx(y0, now - 36, ease((t - a0) / 0.5))} stroke={TEAL} strokeWidth={12} />
+        <line x1={170} x2={170} y1={y0} y2={mx(y0, now - 36, ease((t - a0) / 0.5))} stroke={TEAL_DEEP} strokeWidth={12} />
         <line x1={170} x2={170} y1={now + 40} y2={mx(now + 40, H + 60, ease((t - sc.titleAt) / 0.9))} stroke={INK} strokeWidth={9} strokeDasharray="4 30" strokeLinecap="round" />
         {done.map((s, k) => { const y = y0 + k * gap, a = a0 + 0.15 + k * 0.14; return (
-          <g key={k} opacity={cl((t - a) / 0.2)}><circle cx={170} cy={y} r={34 * back((t - a) / 0.4)} fill={TEAL} /><path d={`M154 ${y} l11 12 l21 -24`} fill="none" stroke="#fff" strokeWidth={8} strokeLinecap="round" /><text x={228} y={y + 19} fontFamily={SANS} fontWeight={900} fontSize={Math.min(56, 1500 / Math.max(6, s.length) / 3)} letterSpacing={-2} fill={INK}>{s}</text></g>); })}
+          <g key={k} opacity={cl((t - a) / 0.2)}><circle cx={170} cy={y} r={34 * back((t - a) / 0.4)} fill={TEAL} /><path d={`M154 ${y} l11 12 l21 -24`} fill="none" stroke={INK} strokeWidth={8} strokeLinecap="round" /><text x={228} y={y + 19} fontFamily={SANS} fontWeight={900} fontSize={Math.min(56, 1500 / Math.max(6, s.length) / 3)} letterSpacing={-2} fill={INK}>{s}</text></g>); })}
         <circle cx={170} cy={now} r={36 * back((t - a0 - 0.5) / 0.4)} fill={CREAM} stroke={INK} strokeWidth={8} />
       </svg>
       {i > 0 && <Card r={lerpR(FULL, RC, p)} focus={0.4} shadow={p} blur={blurAt(t, sc.s, 3)}><Scene all={c.all} i={i - 1} t={sc.s - 0.1} depth={c.depth + 1} /></Card>}
@@ -238,7 +239,7 @@ const Globe: React.FC<Ctx> = (c) => {
       <svg width={W} height={H} style={{ position: "absolute" }}>
         <circle cx={PIN.x} cy={PIN.y} r={scale} fill="#cfdcd8" />
         <path d={path(land) || ""} fill="#fbf7ef" stroke="#b9b3a4" strokeWidth={1.6} />
-        {hot.map((f: any, k: number) => <path key={k} d={path(f) || ""} fill={TERRA} opacity={cl((t - Math.min(sc.plateAt, sc.titleAt + 0.6)) / 0.3)} />)}
+        {hot.map((f: any, k: number) => <path key={k} d={path(f) || ""} fill={CORAL} opacity={cl((t - Math.min(sc.plateAt, sc.titleAt + 0.6)) / 0.3)} />)}
         {prev && fly > 0.01 && <path d={path(arc) || ""} fill="none" stroke={INK} strokeWidth={8} strokeDasharray="4 20" strokeLinecap="round" />}
         {pk && fly < 0.85 && <g transform={`translate(${pk[0]} ${pk[1]})`}><circle r={22} fill={INK} /><circle r={9} fill={CREAM} /></g>}
         {(t > sc.titleAt - 0.15 || prev) && <g transform={`translate(${PIN.x} ${PIN.y}) scale(${prev ? 1 : pin})`}><circle r={mx(40, 90, ring)} fill="none" stroke={INK} strokeWidth={5} opacity={1 - ring} /><circle r={26} fill={INK} /><circle r={10} fill={CREAM} /></g>}
@@ -275,7 +276,7 @@ const Split: React.FC<Ctx & { open?: number }> = (c) => {
       <AbsoluteFill style={{ background: "linear-gradient(rgba(12,18,22,.08) 40%, rgba(12,18,22,.62))" }} />
     </div>); };
   const A = sc.topTitle || "", B = sc.bottomTitle || "", ya = mx(1130, 560, p2);
-  const X = (s: string, y: number, at: number) => { const z = fit(s, 150, 900); return <div style={{ position: "absolute", left: 60, top: y + z * 0.44, width: Math.min(930, s.length * z * 0.56 + 20) * out((t - at - 0.35) / 0.35), height: Math.max(14, z * 0.1), background: TERRA, transform: "rotate(-3deg)", transformOrigin: "0 50%" }} />; };
+  const X = (s: string, y: number, at: number) => { const z = fit(s, 150, 900); return <div style={{ position: "absolute", left: 60, top: y + z * 0.44, width: Math.min(930, s.length * z * 0.56 + 20) * out((t - at - 0.35) / 0.35), height: Math.max(14, z * 0.1), background: CORAL, transform: "rotate(-3deg)", transformOrigin: "0 50%" }} />; };
   const live = c.depth === 0 && o < 0.05 && p > 0.9 && sc.words.length > 0 && t < sc.words[sc.words.length - 1][2] + 0.35;
   return (
     <AbsoluteFill>
@@ -293,8 +294,8 @@ const List: React.FC<Ctx> = (c) => {
     <AbsoluteFill>
       <Room sc={sc} z={1.05 + 0.06 * q} />
       {items.map((r, k) => { const p = back((t - r.at + 0.08) / 0.5), on = k === act; return t < r.at - 0.08 ? null : (
-        <div key={k} style={{ position: "absolute", left: 70, top: 290 + k * 192, width: 940, height: 168, borderRadius: 30, background: on ? CREAM : "rgba(243,236,224,.66)", display: "flex", alignItems: "center", transform: `translateX(${(1 - p) * (k % 2 ? 900 : -900)}px) scale(${on ? 1.02 : 1})`, boxShadow: "0 18px 50px rgba(0,0,0,.28)" }}>
-          <div style={{ width: 168, height: 168, flexShrink: 0, borderRadius: 30, background: on ? TERRA : INK, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SERIF, fontStyle: "italic", fontWeight: 600, fontSize: 116 }}>{k + 1}</div>
+        <div key={k} style={{ position: "absolute", left: 70, top: 290 + k * 192, width: 940, height: 168, borderRadius: 30, background: on ? CREAM : "rgba(249,246,241,.66)", display: "flex", alignItems: "center", transform: `translateX(${(1 - p) * (k % 2 ? 900 : -900)}px) scale(${on ? 1.02 : 1})`, boxShadow: "0 18px 50px rgba(0,0,0,.28)" }}>
+          <div style={{ width: 168, height: 168, flexShrink: 0, borderRadius: 30, background: on ? CORAL : INK, color: on ? INK : "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SERIF, fontStyle: "italic", fontWeight: 600, fontSize: 116 }}>{k + 1}</div>
           <div style={{ marginLeft: 40, fontFamily: SANS, fontWeight: 900, fontSize: Math.min(100, 720 / Math.max(1, r.text.length * 0.56)), letterSpacing: -4, color: INK, whiteSpace: "nowrap" }}>{r.text}</div>
         </div>); })}
       <Presenter t={t} sc={sc} style={tf(st.a, st.s * (1 + 0.02 * q))} />
@@ -314,7 +315,7 @@ const Talk: React.FC<Ctx & { close?: boolean }> = (c) => {
       {k > 0.01 && <AbsoluteFill style={{ opacity: cl(k * 1.4), overflow: "hidden" }}><Img src={staticFile(sc.img)} style={{ ...full, transform: `scale(${1.16 - 0.1 * k + 0.05 * q})` }} /><AbsoluteFill style={{ background: "linear-gradient(rgba(12,18,22,.5), rgba(12,18,22,0) 45%, rgba(12,18,22,.5))" }} /></AbsoluteFill>}
       <div style={{ opacity: 1 - cl(k * 2.5) }}><Title t={t} at={sc.titleAt} text={title} y={320} size={ts} /></div>
       {close && sc.title && k > 0.02 && <div style={{ opacity: cl(k * 2 - 1) }}><Title t={t} at={sc.s + 0.15} text={sc.title} y={320} size={fit(sc.title, 210)} /></div>}
-      {k > 0.02 && <div style={{ position: "absolute", left: PIP.x - 9, top: PIP.y - 9, width: PIP.w + 18, height: PIP.h + 18, borderRadius: 200, background: TERRA, opacity: cl((k - 0.75) * 4) }} />}
+      {k > 0.02 && <div style={{ position: "absolute", left: PIP.x - 9, top: PIP.y - 9, width: PIP.w + 18, height: PIP.h + 18, borderRadius: 200, background: CORAL, opacity: cl((k - 0.75) * 4) }} />}
       <Card r={lerpR(FULL, PIP, k)} shadow={k * 0.6}>
         {k > 0.02 && <AbsoluteFill style={{ background: TEAL, opacity: cl((k - 0.3) * 2) }} />}
         <Presenter t={t} sc={sc} style={tf(mx(st.a, a2, k), mx(st.s * (1 + 0.03 * q), s2, k))} />
@@ -333,12 +334,12 @@ const Talk: React.FC<Ctx & { close?: boolean }> = (c) => {
 const TH: R = { x: 452, y: 520, w: 520, h: 700, r: 40 };
 const Chat: React.FC<Ctx> = (c) => {
   const { t, sc, i, all } = c, p = i ? prog(t, sc.s) : 1, sent = sc.sendAt!, r1 = sc.replyAt!, msg = sc.message || "", n = Math.floor(cl((t - sc.s - 0.4) / Math.max(0.5, sent - sc.s - 0.6)) * msg.length);
-  const bub = (txt: string, mine: boolean, y: number, k: number) => <div style={{ position: "absolute", top: y, maxWidth: 800, ...(mine ? { right: 108 } : { left: 108 }), transform: `scale(${k})`, transformOrigin: mine ? "100% 0" : "0 0", background: mine ? TEAL : "#fff", color: mine ? "#fff" : INK, borderRadius: 44, padding: "28px 42px", fontFamily: SANS, fontWeight: 500, fontSize: Math.min(48, 1250 / Math.max(20, txt.length)), letterSpacing: -1, whiteSpace: "nowrap" }}>{txt}</div>;
+  const bub = (txt: string, mine: boolean, y: number, k: number) => <div style={{ position: "absolute", top: y, maxWidth: 800, ...(mine ? { right: 108 } : { left: 108 }), transform: `scale(${k})`, transformOrigin: mine ? "100% 0" : "0 0", background: mine ? TEAL : "#fff", color: INK, borderRadius: 44, padding: "28px 42px", fontFamily: SANS, fontWeight: 500, fontSize: Math.min(48, 1250 / Math.max(20, txt.length)), letterSpacing: -1, whiteSpace: "nowrap" }}>{txt}</div>;
   return (
     <AbsoluteFill>
       <Paper />
-      <div style={{ position: "absolute", left: 60, right: 60, top: 300, height: 1330, borderRadius: 60, background: "#e9e1d2", boxShadow: "0 30px 80px rgba(30,43,47,.22)", overflow: "hidden" }}>
-        <div style={{ height: 160, background: CREAM, display: "flex", alignItems: "center", paddingLeft: 48, fontFamily: SANS, fontWeight: 900, fontSize: 52, letterSpacing: -2, color: INK }}><div style={{ width: 92, height: 92, borderRadius: 46, background: TERRA, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", marginRight: 28, fontFamily: SERIF, fontStyle: "italic", fontSize: 58 }}>T</div>training buddy</div>
+      <div style={{ position: "absolute", left: 60, right: 60, top: 300, height: 1330, borderRadius: 60, background: "#E9E4DC", boxShadow: "0 30px 80px rgba(30,43,47,.22)", overflow: "hidden" }}>
+        <div style={{ height: 160, background: CREAM, display: "flex", alignItems: "center", paddingLeft: 48, fontFamily: SANS, fontWeight: 900, fontSize: 52, letterSpacing: -2, color: INK }}><div style={{ width: 92, height: 92, borderRadius: 46, background: CORAL, color: INK, display: "flex", alignItems: "center", justifyContent: "center", marginRight: 28, fontFamily: SERIF, fontStyle: "italic", fontSize: 58 }}>T</div>training buddy</div>
       </div>
       {t > sent && bub(msg, true, 1250, out((t - sent) / 0.4))}
       {sc.reply && t > r1 && bub(t < r1 + 0.45 ? "• • •" : sc.reply, false, 1390, out((t - r1) / 0.3))}

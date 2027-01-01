@@ -512,6 +512,8 @@ if z["type"] == "talk": band = "low"  # words under the chin
 else:
     if 0 not in _m: subject(0, 6)
     F, m = faces(0), _m[0] > 128
+    rows = np.flatnonzero(m[:, 80:1000].mean(1) > 0.03)  # head of someone seen from behind: the face check is blind to it
+    if len(rows) and not F: F = [(0, rows[0] - 20, 1080, rows[0] + 0.2 * (rows[-1] - rows[0]))]
     cost = {b: m[a:c, 80:1000].mean() + 5 * any(f[1] < c and f[3] > a for f in F) for b, a, c in (("top", 270, 680), ("low", 1120, 1560))}
     band = "low" if cost["low"] + 0.1 < cost["top"] else "top"
 json.dump(dict(scene=z, line1=HOOK1, line2=HOOK2, band=band), open("flow-cover.json", "w"), ensure_ascii=False)
