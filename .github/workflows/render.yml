@@ -22,9 +22,10 @@ jobs:
     timeout-minutes: 45
     env:
       PAGES_BASE: https://creatorscripts.github.io/trilaunchpad-brief-explainer
-      # Kallaway A/B test (spec claude/brief-explainer-kallaway-spec-2026-12-16.md): also render the
-      # kallaway style as <run_key>-k.mp4 and send both to the Cliq card. Set to "0" to stop.
-      AB_TEST: "1"
+      # Since 2027-01-01 the reel (A) is the Flow style with the founder cartoon; the classic style is rendered too and
+      # offered as B (<run_key>-k.mp4). When Flow fails or does not pass its check, the classic style is A again.
+      # Kallaway test (spec claude/brief-explainer-kallaway-spec-2026-12-16.md): "1" renders it as B instead.
+      AB_TEST: "0"
     steps:
       - uses: actions/checkout@v4
 
@@ -56,18 +57,47 @@ jobs:
         continue-on-error: true
         run: python3 scripts/add_sfx.py out/raw.mp4 out/sfx.mov "$CUTS" brief
 
+      - name: Flow style render
+        continue-on-error: true
+        timeout-minutes: 25
+        run: |
+          set -euo pipefail
+          pip install -q opencv-python-headless pillow
+          python3 -c "import json,sys; sys.exit(0 if len(json.load(open('props.json')).get('words') or []) > 20 else 1)" || pip install -q faster-whisper
+          python3 scripts/prepare_brief_flow.py
+          source brief-flow.env
+          python3 scripts/make_bed.py public/bf/bed.wav "$BF_FRAMES" "$BF_CUTS" sync
+          npx remotion render src/index.ts FlowStory out/bf-raw.mp4 --props=brief-flow-props.json --codec=h264 --crf=23 --concurrency=4
+          python3 scripts/add_sfx.py out/bf-raw.mp4 out/bf-sfx.mov "$BF_CUTS" brief brief-flow-beats.txt || cp out/bf-raw.mp4 out/bf-sfx.mov
+          ffmpeg -loglevel error -y -i out/bf-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -ar 48000 -c:a aac -b:a 192k -movflags +faststart out/bf-final.mp4
+          python3 scripts/check_flow.py out/bf-final.mp4 "$(python3 -c "print($BF_FRAMES/30)")"
+          npx remotion still src/index.ts FlowCover out/bf-cover.jpg --props=brief-flow-cover.json --image-format=jpeg --jpeg-quality=90 || ffmpeg -loglevel error -y -ss 0.8 -i out/bf-final.mp4 -frames:v 1 -q:v 2 out/bf-cover.jpg
+          echo "FLOW_OK=1" >> "$GITHUB_ENV"
+
       - name: Loudness and publish file
         run: |
           mkdir -p docs/renders
           SRC=out/raw.mp4; [ -s out/sfx.mov ] && SRC=out/sfx.mov
-          ffmpeg -loglevel error -y -i "$SRC" -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "docs/renders/$FILE"
+          ffmpeg -loglevel error -y -i "$SRC" -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart out/classic.mp4
+          ffmpeg -loglevel error -y -ss 4 -i out/classic.mp4 -frames:v 1 -q:v 2 out/classic.jpg
+          COVER="${RUN_KEY}.jpg"  # Instagram cover, same name as the video: Make 5029879 looks for it there
+          if [ "${FLOW_OK:-}" = "1" ]; then
+            STYLE=flow; cp out/bf-final.mp4 "docs/renders/$FILE"; cp out/bf-cover.jpg "docs/renders/$COVER"
+            cp out/classic.mp4 "docs/renders/${RUN_KEY}-k.mp4"; cp out/classic.jpg "docs/renders/${RUN_KEY}-k.jpg"
+            echo "VIDEO_URL_B=$PAGES_BASE/renders/${RUN_KEY}-k.mp4" >> "$GITHUB_ENV"
+            git add "docs/renders/${RUN_KEY}-k.mp4" "docs/renders/${RUN_KEY}-k.jpg"
+          else
+            STYLE=old; cp out/classic.mp4 "docs/renders/$FILE"; cp out/classic.jpg "docs/renders/$COVER"
+            echo "::warning::Flow style failed, the classic style is used. See the step 'Flow style render'."
+          fi
+          echo "STYLE=$STYLE" >> "$GITHUB_ENV"
           echo "BYTES=$(stat -c%s docs/renders/$FILE)" >> "$GITHUB_ENV"
           echo "DURATION=$(ffprobe -v error -show_entries format=duration -of csv=p=0 docs/renders/$FILE)" >> "$GITHUB_ENV"
           git config user.name "brief-explainer-bot"
           git config user.email "brief-explainer-bot@users.noreply.github.com"
-          git add "docs/renders/$FILE"
+          git add "docs/renders/$FILE" "docs/renders/$COVER"
           bash scripts/prune-renders.sh
-          git diff --cached --quiet || git commit -m "render: $RUN_KEY"
+          git diff --cached --quiet || git commit -m "render ($STYLE): $RUN_KEY"
           git pull --rebase -X theirs -q && git push -q
 
       - name: Wait for GitHub Pages
@@ -131,7 +161,7 @@ jobs:
         if: success() && env.CALLBACK != ''
         run: |
           curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
-            -d "{\"action\":\"rendered\",\"run_key\":\"$RUN_KEY\",\"status\":\"rendered\",\"video_url\":\"$VIDEO_URL\",\"bytes\":$BYTES,\"duration\":$DURATION,\"video_url_b\":\"${VIDEO_URL_B:-}\",\"rate_a\":\"${RATE_A:-}\",\"rate_b\":\"${RATE_B:-}\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
+            -d "{\"action\":\"rendered\",\"run_key\":\"$RUN_KEY\",\"status\":\"rendered\",\"video_url\":\"$VIDEO_URL\",\"bytes\":$BYTES,\"duration\":$DURATION,\"video_url_b\":\"${VIDEO_URL_B:-}\",\"rate_a\":\"${RATE_A:-}\",\"rate_b\":\"${RATE_B:-}\",\"style\":\"${STYLE:-old}\",\"run_url\":\"$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID\"}"
 
       - name: Callback (failure)
         if: failure() && env.CALLBACK != ''

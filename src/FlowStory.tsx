@@ -296,7 +296,7 @@ const List: React.FC<Ctx> = (c) => {
       {items.map((r, k) => { const p = back((t - r.at + 0.08) / 0.5), on = k === act; return t < r.at - 0.08 ? null : (
         <div key={k} style={{ position: "absolute", left: 70, top: 290 + k * 192, width: 940, height: 168, borderRadius: 30, background: on ? CREAM : "rgba(249,246,241,.66)", display: "flex", alignItems: "center", transform: `translateX(${(1 - p) * (k % 2 ? 900 : -900)}px) scale(${on ? 1.02 : 1})`, boxShadow: "0 18px 50px rgba(0,0,0,.28)" }}>
           <div style={{ width: 168, height: 168, flexShrink: 0, borderRadius: 30, background: on ? CORAL : INK, color: on ? INK : "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SERIF, fontStyle: "italic", fontWeight: 600, fontSize: 116 }}>{k + 1}</div>
-          <div style={{ marginLeft: 40, fontFamily: SANS, fontWeight: 900, fontSize: Math.min(100, 720 / Math.max(1, r.text.length * 0.56)), letterSpacing: -4, color: INK, whiteSpace: "nowrap" }}>{r.text}</div>
+          <div style={{ marginLeft: 40, fontFamily: SANS, fontWeight: 900, fontSize: r.text.length > 24 ? 64 : Math.min(100, 720 / Math.max(1, r.text.length * 0.56)), lineHeight: 1.05, letterSpacing: r.text.length > 24 ? -2.5 : -4, color: INK, whiteSpace: r.text.length > 24 ? "normal" : "nowrap", width: 720 }}>{r.text}</div>
         </div>); })}
       <Presenter t={t} sc={sc} style={tf(st.a, st.s * (1 + 0.02 * q))} />
       <SCap {...c} y={1540} />
