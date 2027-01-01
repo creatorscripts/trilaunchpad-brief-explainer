@@ -3,9 +3,11 @@
 // Payload: { run_key, lang, props, vo_url, clip_urls: [..], callback }
 import fs from "node:fs";
 
-const raw = process.env.CP && process.env.CP !== "null" && process.env.CP !== "{}" ? process.env.CP : process.env.WD;
+// Read from the event file, not from env: GitHub prints every env value of a step in the public log.
+const ev = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")) : {};
+const raw = ev.client_payload && Object.keys(ev.client_payload).length ? ev.client_payload : ev.inputs?.payload || process.env.WD;
 if (!raw) throw new Error("No payload: send client_payload or workflow input 'payload'");
-let payload = JSON.parse(raw);
+let payload = typeof raw === "string" ? JSON.parse(raw) : raw;
 if (typeof payload === "string") payload = JSON.parse(payload);
 let props = payload.props;
 if (typeof props === "string") props = JSON.parse(props);

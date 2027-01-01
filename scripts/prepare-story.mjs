@@ -12,9 +12,11 @@
 import fs from "node:fs";
 import { execFileSync } from "node:child_process";
 
-const raw = process.env.CP && process.env.CP !== "null" && process.env.CP !== "{}" ? process.env.CP : process.env.WD;
+// Read from the event file, not from env: GitHub prints every env value of a step in the public log.
+const ev = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")) : {};
+const raw = ev.client_payload && Object.keys(ev.client_payload).length ? ev.client_payload : ev.inputs?.payload || process.env.WD;
 if (!raw) throw new Error("No payload");
-let p = JSON.parse(raw);
+let p = typeof raw === "string" ? JSON.parse(raw) : raw;
 if (typeof p === "string") p = JSON.parse(p);
 for (const k of ["run_key", "title", "loop_url"]) if (!p[k]) throw new Error(`payload.${k} missing`);
 

@@ -32,9 +32,6 @@ jobs:
           pip install -q "rembg[cpu]" opencv-python-headless || echo "film style 2 tools missing; renders the old style"
 
       - name: Prepare payload and assets
-        env:
-          CP: ${{ toJSON(github.event.client_payload) }}
-          WD: ${{ github.event.inputs.payload }}
         run: python3 storyfilm/prepare_storyfilm.py
 
       - name: Render

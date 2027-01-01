@@ -8,14 +8,14 @@ Payload: { run_key, callback, manifest }  where manifest (object or JSON string)
 """
 import json, os, re, sys, urllib.request
 
-raw = os.environ.get("CP") or ""
-if raw in ("", "null", "{}"):
-    raw = os.environ.get("WD") or ""
-if not raw:
+# from the event file, not from env: GitHub prints every env value of a step in the public log
+ev = json.load(open(os.environ["GITHUB_EVENT_PATH"])) if os.environ.get("GITHUB_EVENT_PATH") else {}
+p = ev.get("client_payload") or (ev.get("inputs") or {}).get("payload") or os.environ.get("CP") or os.environ.get("WD")
+if not p:
     raise SystemExit("No payload")
-p = json.loads(raw)
-if isinstance(p, str):
-    p = json.loads(p)
+for _ in range(2):
+    if isinstance(p, str):
+        p = json.loads(p)
 m = p.get("manifest")
 if isinstance(m, str):
     m = json.loads(m)

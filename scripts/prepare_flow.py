@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the FLOW version of a story reel: flow-props.json + public/flow/* from the render-story payload.
 
-Env CP = client_payload JSON. Needs payload.opts.plan (scene plan JSON from the Make SCENE DIRECTOR) and
+Payload = client_payload from the GitHub event file (locally: env CP). Needs payload.opts.plan (scene plan JSON from the Make SCENE DIRECTOR) and
 payload.opts.beats (numbered narration lines). Every bad or missing scene falls back to a plain photo shot,
 so a weak plan gives a simpler reel, never a broken one.
 usage: prepare_flow.py [workdir with local test files]
@@ -14,7 +14,9 @@ from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 FPS, OUT = 30, "public/flow"
 os.makedirs(OUT, exist_ok=True)
-p = json.loads(os.environ["CP"] if os.environ.get("CP") not in (None, "", "null", "{}") else os.environ["WD"])
+ev = json.load(open(os.environ["GITHUB_EVENT_PATH"])) if os.environ.get("GITHUB_EVENT_PATH") else {}  # not from env: GitHub prints env values in the public log
+p = ev.get("client_payload") or (ev.get("inputs") or {}).get("payload") or os.environ.get("CP") or os.environ["WD"]
+if isinstance(p, str): p = json.loads(p)
 if isinstance(p, str): p = json.loads(p)
 opts = p.get("opts") or {}
 BRAND = [(r"\biron\s?man\b", "the race"), (r"\b70\.?3\b", "half distance"), (r"\b140\.?6\b", "full distance"), (r"\bT100\b", "the race")]
