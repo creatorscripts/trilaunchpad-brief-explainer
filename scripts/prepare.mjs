@@ -2,9 +2,11 @@
 // downloads the race card + voiceover into public/, writes props.json and exports env vars.
 import fs from "node:fs";
 
-const raw = process.env.CP && process.env.CP !== "null" && process.env.CP !== "{}" ? process.env.CP : process.env.WD;
+// Read from the event file, not from env: GitHub prints every env value of a step in the public log.
+const ev = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8")) : {};
+const raw = ev.client_payload && Object.keys(ev.client_payload).length ? ev.client_payload : ev.inputs?.payload || process.env.WD;
 if (!raw) throw new Error("No payload: send client_payload or workflow input 'payload'");
-let payload = JSON.parse(raw);
+let payload = typeof raw === "string" ? JSON.parse(raw) : raw;
 if (typeof payload === "string") payload = JSON.parse(payload);
 let props = payload.props;
 if (typeof props === "string") props = JSON.parse(props);
@@ -40,9 +42,10 @@ const env = [
   `FRAMES=${frames}`,
   `CUTS=${cuts}`,
   `CALLBACK=${payload.callback || ""}`,
+  `LIPSYNC=${/^https:\/\/hook\.us1\.make\.com\/\w+$/.test(payload.lipsync || "") ? payload.lipsync : ""}`, // Make 5142457
   `FILE=${runKey}.mp4`,
 ].join("\n");
-// Never print the callback address in public logs.
-if (payload.callback) console.log(`::add-mask::${payload.callback}`);
+// Never print the Make addresses in public logs.
+for (const u of [payload.callback, payload.lipsync]) if (u) console.log(`::add-mask::${u}`);
 fs.appendFileSync(process.env.GITHUB_ENV, env + "\n");
-console.log(env.split("\n").filter((l) => !l.startsWith("CALLBACK=")).join("\n"));
+console.log(env.split("\n").filter((l) => !/^(CALLBACK|LIPSYNC)=/.test(l)).join("\n"));
