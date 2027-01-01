@@ -1,3 +1,4 @@
+import { BRAND } from "./brand";
 import React from "react";
 import {
   AbsoluteFill,
@@ -20,14 +21,15 @@ import "@fontsource/inter/800.css";
 
 // ---- Brand tokens (TriLaunchpad editorial) ----
 const C = {
-  cream: "#F3ECE0",
-  paper: "#FBF7F0",
-  ink: "#1E2B2F",
-  muted: "#6B6A63",
-  terra: "#C65D3B",
-  swim: "#2F7E8A",
-  bike: "#D99A2B",
-  run: "#5E8C5A",
+  cream: BRAND.PAPER,
+  paper: "#FFFFFF",
+  ink: BRAND.INK,
+  muted: BRAND.MUTED,
+  coral: BRAND.CORAL, // fills, lines, and text on dark
+  terra: BRAND.CORAL_DEEP, // accent text on light
+  swim: BRAND.TEAL_DEEP,
+  bike: BRAND.PURPLE,
+  run: BRAND.CORAL_DEEP,
 };
 const SERIF = "Fraunces, Georgia, serif";
 const SANS = "Inter, Helvetica, Arial, sans-serif";
@@ -228,7 +230,7 @@ const Legs: React.FC<BriefProps> = ({ legs, legCues, legsTitle }) => {
                   <span style={{ fontSize: 70, marginLeft: 12 }}>{l.unit}</span>
                 </div>
               </div>
-              <div style={{ height: 14, background: "#E3D9C9", borderRadius: 7, marginTop: 10 }}>
+              <div style={{ height: 14, background: BRAND.SAND, borderRadius: 7, marginTop: 10 }}>
                 <div style={{ height: 14, width: `${p * 100}%`, background: col, borderRadius: 7 }} />
               </div>
               <div style={{ fontFamily: SANS, fontWeight: 500, fontSize: 34, color: C.muted, marginTop: 14 }}>
@@ -287,7 +289,7 @@ const Spotlight: React.FC<BriefProps> = ({ spotlightTitle, spotlightTrap, spotli
   const arrowX = interpolate(f, [0, 110], [-200, 1200]);
   return (
     <>
-      <AbsoluteFill style={{ background: disc === "SWIM" ? C.swim : disc === "BIKE" ? "#B9791A" : C.run }} />
+      <AbsoluteFill style={{ background: disc === "SWIM" ? C.swim : disc === "BIKE" ? C.bike : C.run }} />
       {disc === "SWIM" ? <Waves /> : <SpeedLines />}
       <div
         style={{
@@ -326,7 +328,7 @@ const Spotlight: React.FC<BriefProps> = ({ spotlightTitle, spotlightTrap, spotli
               fontWeight: 500,
               fontSize: 44,
               lineHeight: 1.3,
-              borderLeft: `14px solid ${C.terra}`,
+              borderLeft: `14px solid ${C.coral}`,
             }}
           >
             <b style={{ fontWeight: 800 }}>Beginner trap: </b>
@@ -361,7 +363,7 @@ const Fit: React.FC<BriefProps> = ({ beginnerFit }) => {
                 width: 130,
                 height: 130,
                 borderRadius: 65,
-                background: on ? C.terra : "#E3D9C9",
+                background: on ? C.coral : BRAND.SAND,
                 transform: `scale(${s})`,
               }}
             />
@@ -449,7 +451,7 @@ const Cta: React.FC<BriefProps> = ({ url, name, ctaTitle }) => (
   <>
     <AbsoluteFill style={{ background: C.ink }} />
     <Pad>
-      <Kicker text="Full race brief" color={C.bike} />
+      <Kicker text="Full race brief" color={BRAND.TEAL} />
       <Rise delay={4}>
         <div style={{ fontFamily: SERIF, fontWeight: 900, fontSize: 116, color: C.paper, lineHeight: 1.05, marginTop: 30 }}>
           {ctaTitle || `Course, costs, countdown — all of ${name}.`}
@@ -460,8 +462,8 @@ const Cta: React.FC<BriefProps> = ({ url, name, ctaTitle }) => (
           style={{
             marginTop: 70,
             display: "inline-flex",
-            background: C.terra,
-            color: C.paper,
+            background: C.coral,
+            color: C.ink,
             fontFamily: SANS,
             fontWeight: 800,
             fontSize: 64,
@@ -473,7 +475,7 @@ const Cta: React.FC<BriefProps> = ({ url, name, ctaTitle }) => (
         </div>
       </Rise>
       <Rise delay={36}>
-        <div style={{ fontFamily: SANS, fontWeight: 500, fontSize: 40, color: "#C9C2B5", marginTop: 70 }}>
+        <div style={{ fontFamily: SANS, fontWeight: 500, fontSize: 40, color: "rgba(255,255,255,.75)", marginTop: 70 }}>
           TriLaunchpad · Your triathlon journey starts here
         </div>
       </Rise>
@@ -511,7 +513,7 @@ const CardOpen: React.FC<BriefProps> = ({ card }) => {
           height: ch,
           transformOrigin: `${px}px ${py}px`,
           transform: `scale(${z})`,
-          boxShadow: "0 30px 80px rgba(30,43,47,.25)",
+          boxShadow: "0 30px 80px rgba(6,12,15,.25)",
         }}
       >
         <Img src={staticFile(card)} style={{ width: 1080, height: ch }} />
@@ -542,8 +544,8 @@ const Chrome: React.FC<{ total: number; scenes: { id: string; from: number; len:
       <div style={{ position: "absolute", top: 110, left: 96, fontFamily: SANS, fontWeight: 800, fontSize: 30, letterSpacing: 5, color: col }}>
         TRILAUNCHPAD
       </div>
-      <div style={{ position: "absolute", bottom: 150, left: 96, right: 96, height: 8, background: dark ? "rgba(255,255,255,.2)" : "#E3D9C9", borderRadius: 4 }}>
-        <div style={{ width: `${(f / total) * 100}%`, height: 8, background: C.terra, borderRadius: 4 }} />
+      <div style={{ position: "absolute", bottom: 150, left: 96, right: 96, height: 8, background: dark ? "rgba(255,255,255,.2)" : BRAND.SAND, borderRadius: 4 }}>
+        <div style={{ width: `${(f / total) * 100}%`, height: 8, background: C.coral, borderRadius: 4 }} />
       </div>
     </div>
   );

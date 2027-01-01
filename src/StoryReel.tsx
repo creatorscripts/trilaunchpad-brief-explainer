@@ -1,3 +1,4 @@
+import { BRAND } from "./brand";
 import React from "react";
 import {
   AbsoluteFill,
@@ -47,8 +48,8 @@ const TR = 10; // presenter morph length (frames)
 const W = 1080;
 const H = 1920;
 const SANS = "Inter, Helvetica, Arial, sans-serif";
-const TEAL = "#4ECDC4";
-const CORAL = "#FF6B6B";
+const TEAL = BRAND.TEAL;
+const CORAL = BRAND.CORAL;
 
 export const storyTimeline = (p: StoryReelProps) => {
   let at = 0;
@@ -120,7 +121,7 @@ const Presenter: React.FC<{ prev: PresenterState; state: PresenterState; src: st
         overflow: "hidden",
         opacity: r.o,
         boxShadow: r.ring > 0.5 ? `0 0 0 ${r.ring}px ${TEAL}, 0 18px 40px rgba(0,0,0,.45)` : "none",
-        background: "#0e1416",
+        background: BRAND.INK,
       }}
     >
       <OffthreadVideo
@@ -230,7 +231,7 @@ const Karaoke: React.FC<{ words: { w: string; s: number; e: number }[] }> = ({ w
         const pop = active ? 1 + 0.1 * Math.sin(Math.min(1, (t - w.s) / 0.15) * Math.PI) : 1;
         return (
           <span key={i} style={{ display: "inline-block", margin: "0 9px", fontFamily: SANS, fontWeight: 900, fontSize: 62, lineHeight: 1.2,
-            color: active ? "#FFE14D" : "#fff", opacity: active || done ? 1 : 0.5, textShadow: outline(4), transform: `scale(${pop})` }}>
+            color: active ? TEAL : "#fff", opacity: active || done ? 1 : 0.5, textShadow: outline(4), transform: `scale(${pop})` }}>
             {w.w}
           </span>
         );
@@ -243,7 +244,7 @@ export const StoryReel: React.FC<StoryReelProps> = (p) => {
   const t = storyTimeline(p);
   const titleOut = Math.round(p.titleSec * FPS);
   return (
-    <AbsoluteFill style={{ backgroundColor: "#0e1416" }}>
+    <AbsoluteFill style={{ backgroundColor: BRAND.INK }}>
       {t.scenes.map((s, i) => {
         const prev = i === 0 ? "full" : t.scenes[i - 1].state;
         const src = s.state === "full" && s.talk ? s.talk : p.loop;

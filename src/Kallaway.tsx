@@ -3,6 +3,7 @@
 //  - fixed 3-zone layout: headline (top 22%) · one visual (middle) · presenter strip (bottom)
 //  - terra only on the one thing to look at; two backgrounds (light grid/halftone, dark dots/vignette)
 //  - many small elements that fire on spoken word beats (props.beatTimes, absolute seconds)
+import { BRAND } from "./brand";
 import React from "react";
 import {
   AbsoluteFill,
@@ -26,15 +27,16 @@ export type KProps = BriefProps & {
 };
 
 const C = {
-  cream: "#F3ECE0",
-  paper: "#FBF7F0",
-  ink: "#1E2B2F",
-  muted: "#6B6A63",
-  line: "#D9CFBF",
-  terra: "#C65D3B",
-  swim: "#2F7E8A",
-  bike: "#D99A2B",
-  run: "#5E8C5A",
+  cream: BRAND.PAPER,
+  paper: "#FFFFFF",
+  ink: BRAND.INK,
+  muted: BRAND.MUTED,
+  line: BRAND.SAND,
+  coral: BRAND.CORAL, // fills, lines, and text on dark
+  terra: BRAND.CORAL_DEEP, // accent text on light
+  swim: BRAND.TEAL_DEEP,
+  bike: BRAND.PURPLE,
+  run: BRAND.CORAL_DEEP,
 };
 const SERIF = "Fraunces, Georgia, serif";
 const SANS = "Inter, Helvetica, Arial, sans-serif";
@@ -103,14 +105,14 @@ const Bg: React.FC<{ dark?: boolean }> = ({ dark }) =>
       <AbsoluteFill
         style={{
           backgroundImage:
-            "linear-gradient(rgba(30,43,47,.07) 2px, transparent 2px), linear-gradient(90deg, rgba(30,43,47,.07) 2px, transparent 2px)",
+            "linear-gradient(rgba(6,12,15,.07) 2px, transparent 2px), linear-gradient(90deg, rgba(6,12,15,.07) 2px, transparent 2px)",
           backgroundSize: "90px 90px",
           WebkitMaskImage: "radial-gradient(ellipse at 50% 50%, transparent 30%, #000 75%)",
           maskImage: "radial-gradient(ellipse at 50% 50%, transparent 30%, #000 75%)",
         }}
       />
       <AbsoluteFill
-        style={{ backgroundImage: "radial-gradient(rgba(30,43,47,.06) 1.6px, transparent 2px)", backgroundSize: "14px 14px", opacity: 0.6 }}
+        style={{ backgroundImage: "radial-gradient(rgba(6,12,15,.06) 1.6px, transparent 2px)", backgroundSize: "14px 14px", opacity: 0.6 }}
       />
     </AbsoluteFill>
   );
@@ -146,7 +148,7 @@ const Headline: React.FC<{ lines: string[]; at: number[]; dark?: boolean }> = ({
                   height: 12,
                   borderRadius: 6,
                   width: `${ul * 100}%`,
-                  background: C.terra,
+                  background: C.coral,
                 }}
               />
             )}
@@ -177,8 +179,8 @@ const Mid: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 
 const Pill: React.FC<{ text: string; color?: string; fg?: string; size?: number; outline?: boolean }> = ({
   text,
-  color = C.terra,
-  fg = "#fff",
+  color = C.coral,
+  fg = color === C.coral ? C.ink : "#fff",
   size = 40,
   outline,
 }) => (
@@ -310,7 +312,7 @@ const Hook: React.FC<SP> = (p) => {
         <div style={{ display: "flex", gap: 44 }}>
           {discs.map((d, i) => (
             <Pop key={d} at={b[h + i]}>
-              <Circle size={230} ring={d === focus ? C.terra : C.ink} bg={d === focus ? "#F7E3DA" : C.paper}>
+              <Circle size={230} ring={d === focus ? C.coral : C.ink} bg={d === focus ? "#FFE9E8" : C.paper}>
                 <Icon disc={d} size={130} color={d === focus ? C.terra : C.ink} />
               </Circle>
             </Pop>
@@ -340,7 +342,7 @@ const Legs: React.FC<SP> = (p) => {
       <Headline lines={title} at={[beats[0], cue(n - 1) + 20].slice(0, title.length)} />
       <Mid>
         {/* proportional split bar */}
-        <div style={{ display: "flex", width: 900, height: 46, borderRadius: R, overflow: "hidden", background: "#E8DFD0", marginBottom: 70 }}>
+        <div style={{ display: "flex", width: 900, height: 46, borderRadius: R, overflow: "hidden", background: BRAND.SAND, marginBottom: 70 }}>
           {p.legs.map((l, i) => {
             const w = interpolate(f, [cue(i), cue(i) + 12], [0, (km(l) / total) * 900], { ...clamp, easing: Easing.out(Easing.cubic) });
             return <div key={i} style={{ width: w, height: 46, background: discColor(l.disc), opacity: i === active ? 1 : 0.35 }} />;
@@ -396,10 +398,10 @@ const Spotlight: React.FC<SP> = (p) => {
       <Headline lines={t} at={b.slice(0, t.length)} dark />
       <Mid>
         <div style={{ position: "relative", width: 300, height: 300, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ position: "absolute", width: 280, height: 280, borderRadius: "50%", border: `4px solid ${C.terra}`, transform: `scale(${ring})`, opacity: ringO }} />
+          <div style={{ position: "absolute", width: 280, height: 280, borderRadius: "50%", border: `4px solid ${C.coral}`, transform: `scale(${ring})`, opacity: ringO }} />
           <Pop at={b[t.length]}>
-            <Circle size={280} ring={C.terra} bg="rgba(198,93,59,.15)">
-              <Icon disc={disc} size={160} color={C.terra} />
+            <Circle size={280} ring={C.coral} bg="rgba(255,107,107,.15)">
+              <Icon disc={disc} size={160} color={C.coral} />
             </Circle>
           </Pop>
         </div>
@@ -418,7 +420,7 @@ const Spotlight: React.FC<SP> = (p) => {
           </Pop>
           {parts.map((s, i) => (
             <Pop key={i} at={b[t.length + 2 + i]} from="up">
-              <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: 44, lineHeight: 1.25, color: i === parts.length - 1 ? C.paper : "rgba(251,247,240,.7)", marginTop: 20 }}>
+              <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: 44, lineHeight: 1.25, color: i === parts.length - 1 ? C.paper : "rgba(255,255,255,.7)", marginTop: 20 }}>
                 {s}
               </div>
             </Pop>
@@ -449,7 +451,7 @@ const Fit: React.FC<SP> = (p) => {
               const s = on ? interpolate(f, [at, at + 6], [1.25, 1], clamp) : 1;
               return (
                 <div key={i} style={{ display: "flex", justifyContent: "center", transform: `scale(${s})` }}>
-                  <Icon disc="PERSON" size={110} color={on ? C.terra : "#CFC5B5"} />
+                  <Icon disc="PERSON" size={110} color={on ? C.coral : "#D3CEC6"} />
                 </div>
               );
             })}
@@ -488,8 +490,8 @@ const Cost: React.FC<SP> = (p) => {
           {box("LOW", p.costLow, b[1])}
           {box("HIGH", p.costHigh, b[3], true)}
         </div>
-        <div style={{ width: 880, height: 30, borderRadius: 15, background: "#E8DFD0", marginTop: 60, overflow: "hidden" }}>
-          <div style={{ width: `${bar * 100}%`, height: 30, background: `linear-gradient(90deg, ${C.ink}, ${C.terra})` }} />
+        <div style={{ width: 880, height: 30, borderRadius: 15, background: BRAND.SAND, marginTop: 60, overflow: "hidden" }}>
+          <div style={{ width: `${bar * 100}%`, height: 30, background: `linear-gradient(90deg, ${C.ink}, ${C.coral})` }} />
         </div>
         <div style={{ height: 40 }} />
         <Pop at={b[4]} from="up">
@@ -522,13 +524,13 @@ const Check: React.FC<SP> = (p) => {
                   gap: 30,
                   padding: "30px 36px",
                   borderRadius: R,
-                  border: `2px solid ${on ? C.terra : C.line}`,
+                  border: `2px solid ${on ? C.coral : C.line}`,
                   background: on ? C.paper : "transparent",
                   opacity: on ? 1 : 0.4,
                   filter: on ? "none" : "blur(1.5px)",
                 }}
               >
-                <div style={{ width: 54, height: 54, borderRadius: 14, border: `3px solid ${on ? C.terra : C.ink}`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SANS, fontWeight: 900, fontSize: 36, color: C.terra }}>
+                <div style={{ width: 54, height: 54, borderRadius: 14, border: `3px solid ${on ? C.coral : C.ink}`, display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SANS, fontWeight: 900, fontSize: 36, color: C.terra }}>
                   {done || on ? "✓" : ""}
                 </div>
                 <div style={{ fontFamily: SANS, fontWeight: 700, fontSize: 48, color: C.ink }}>{t}</div>
@@ -611,8 +613,8 @@ const Presenter: React.FC<{ src: string; scenes: Sc[]; total: number }> = ({ src
   };
   return (
     <>
-    <div style={{ position: "absolute", top: BOT - 34, left: 96, right: 96, height: 8, background: ground(f) === C.ink ? "rgba(255,255,255,.2)" : "rgba(30,43,47,.15)", borderRadius: 4, opacity: o }}>
-      <div style={{ width: `${(f / total) * 100}%`, height: 8, background: C.terra, borderRadius: 4 }} />
+    <div style={{ position: "absolute", top: BOT - 34, left: 96, right: 96, height: 8, background: ground(f) === C.ink ? "rgba(255,255,255,.2)" : "rgba(6,12,15,.15)", borderRadius: 4, opacity: o }}>
+      <div style={{ width: `${(f / total) * 100}%`, height: 8, background: C.coral, borderRadius: 4 }} />
     </div>
     <div style={{ position: "absolute", left: 0, right: 0, top: BOT, height: 1920 - BOT, opacity: o, overflow: "hidden" }}>
       <div style={{ position: "absolute", left: 240, width: 600, height: 600, top: 0, borderRadius: R, overflow: "hidden" }}>

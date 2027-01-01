@@ -1,3 +1,4 @@
+import { BRAND } from "./brand";
 import React from "react";
 import { AbsoluteFill, Audio, Img, OffthreadVideo, Sequence, staticFile, useCurrentFrame } from "remotion";
 import { geoInterpolate, geoOrthographic, geoPath } from "d3-geo";
@@ -38,8 +39,7 @@ export type FlowScene = {
 export type FlowProps = { total: number; scenes: FlowScene[]; vo: string; bed?: string };
 
 const W = 1080, H = 1920;
-// triathlon.mx colors (theme tokens --tl-*). Site rule: coral and teal always carry INK text, never white.
-const CREAM = "#F9F6F1", INK = "#060C0F", CORAL = "#FF6B6B", TEAL = "#4ECDC4", TEAL_DEEP = "#008F89";
+const { PAPER: CREAM, INK, CORAL, TEAL, TEAL_DEEP } = BRAND;
 const SANS = "Inter, sans-serif", SERIF = "Fraunces, serif";
 export const flowFrames = (p: FlowProps) => Math.max(30, Math.round(p.total * 30));
 

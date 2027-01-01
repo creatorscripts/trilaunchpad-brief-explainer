@@ -1,3 +1,4 @@
+import { BRAND } from "./brand";
 import React from "react";
 import {
   AbsoluteFill,
@@ -111,7 +112,7 @@ const Label: React.FC<{ text: string }> = ({ text }) => {
           fontSize: text.length > 30 ? 52 : 60,
           letterSpacing: 1,
           lineHeight: 1.15,
-          color: "#FFE14D",
+          color: BRAND.TEAL,
           textShadow: outline(4),
         }}
       >
@@ -176,7 +177,7 @@ const Cover: React.FC<{ title: string; subline: string }> = ({ title, subline })
           fontFamily: SANS,
           fontWeight: 800,
           fontSize: 54,
-          color: "#FFE14D",
+          color: BRAND.TEAL,
           textShadow: outline(4),
           opacity: interpolate(frame, [6, 14], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }),
         }}
@@ -218,7 +219,7 @@ const LabelSC: React.FC<{ text: string; top?: number }> = ({ text, top = 250 }) 
   const num = m ? m[1] : "";
   const name = m ? m[2] : text;
   const size = name.length > 30 ? 52 : 60;
-  const base: React.CSSProperties = { fontFamily: SANS, fontWeight: 900, letterSpacing: 1, lineHeight: 1.15, color: "#FFE14D", textShadow: outline(4) };
+  const base: React.CSSProperties = { fontFamily: SANS, fontWeight: 900, letterSpacing: 1, lineHeight: 1.15, color: BRAND.TEAL, textShadow: outline(4) };
   if (!num) {
     // closing question: letter-drop-physics (letters fall, bounce, land crooked, then stand up together)
     const chars = [...name];
@@ -265,7 +266,7 @@ const LabelInline: React.FC<{ text: string }> = ({ text }) => {
   const m = text.match(NUMBERED);
   if (!m) return null;
   const s = spring({ frame: frame - 2, fps, config: { damping: 9, stiffness: 180 } });
-  const base: React.CSSProperties = { fontFamily: SANS, fontWeight: 900, letterSpacing: 1, lineHeight: 1.12, color: "#FFE14D", textShadow: outline(4), fontSize: 58 };
+  const base: React.CSSProperties = { fontFamily: SANS, fontWeight: 900, letterSpacing: 1, lineHeight: 1.12, color: BRAND.TEAL, textShadow: outline(4), fontSize: 58 };
   return (
     <div style={{ ...base, textAlign: "center", textWrap: "balance", marginBottom: 18 } as React.CSSProperties}>
       {m[0].split(" ").map((w, i) => {
@@ -304,7 +305,7 @@ const SubtitleSC: React.FC<{ text: string; len: number; label?: string }> = ({ t
         const done = frame >= b;
         const pop = active ? 1 + 0.08 * Math.sin(Math.min(1, (frame - a) / 5) * Math.PI) : 1;
         return (
-          <span key={i} style={{ display: "inline-block", marginRight: "0.28em", color: active ? "#FFE14D" : "#fff", opacity: done || active ? 1 : 0.45, transform: `scale(${pop})` }}>
+          <span key={i} style={{ display: "inline-block", marginRight: "0.28em", color: active ? BRAND.TEAL : "#fff", opacity: done || active ? 1 : 0.45, transform: `scale(${pop})` }}>
             {w}
           </span>
         );
@@ -361,7 +362,7 @@ const ChunkCaptions: React.FC<{ chunks: Chunk[]; startSec: number }> = ({ chunks
   const size = c.text.length > 16 ? 66 : 78;
   return (
     <div style={{ position: "absolute", top: 1130, left: 50, right: 50, height: 150, display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <div style={{ backgroundColor: "#FFF4B8", color: "#14110A", borderRadius: 16, padding: "18px 32px 20px", fontFamily: SANS, fontWeight: 900, fontSize: size, lineHeight: 1.05, textTransform: "uppercase", whiteSpace: "nowrap", transform: `scale(${0.92 + 0.08 * Easing.out(Easing.cubic)(p)})` }}>
+      <div style={{ backgroundColor: BRAND.CORAL, color: BRAND.INK, borderRadius: 16, padding: "18px 32px 20px", fontFamily: SANS, fontWeight: 900, fontSize: size, lineHeight: 1.05, textTransform: "uppercase", whiteSpace: "nowrap", transform: `scale(${0.92 + 0.08 * Easing.out(Easing.cubic)(p)})` }}>
         {c.text}
       </div>
     </div>
@@ -374,7 +375,7 @@ const CoverSC: React.FC<{ title: string; subline: string }> = ({ title, subline 
     <div style={{ position: "absolute", top: 210, left: 50, right: 50, textAlign: "center" }}>
       <BlurWords text={title.toUpperCase()} start={0} stagger={3} dur={14} dy={60} blur={18} style={{ ...base, fontWeight: 900, fontSize: title.length > 40 ? 88 : 100, lineHeight: 1.02, color: "#fff" }} />
       <div style={{ marginTop: 22 }}>
-        <BlurWords text={subline} start={14} stagger={2} dur={12} dy={24} blur={9} style={{ ...base, fontWeight: 800, fontSize: 54, color: "#FFE14D", textShadow: outline(4) }} />
+        <BlurWords text={subline} start={14} stagger={2} dur={12} dy={24} blur={9} style={{ ...base, fontWeight: 800, fontSize: 54, color: BRAND.TEAL, textShadow: outline(4) }} />
       </div>
     </div>
   );
