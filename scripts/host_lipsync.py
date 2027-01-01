@@ -16,7 +16,7 @@ import numpy as np
 
 A, FPS, W, H = "assets/brief-flow/host", 24, 720, 1280
 REPO = "creatorscripts/trilaunchpad-brief-explainer"
-MAX_TRIES, MAX_SEC, WAIT = 2, 26.0, 600  # about 278 ElevenLabs credits per second of video
+MAX_TRIES, MAX_SEC, MAX_TOTAL, WAIT = 2, 26.0, 38.2, 600  # MAX_TOTAL seconds over all tries = never above 10,600 credits; about 278 ElevenLabs credits per second of video
 POSE = {"excited": "excited", "shocked": "shocked", "loop": "tips", "intrigued": "tips", "proud": "proud", "amused": "tips"}
 META = json.load(open(f"{A}/host.json"))  # per pose: frames, head top and chin in the 1080x1920 frame
 
@@ -150,7 +150,7 @@ def main():
         encode(feed(), reel); f = "".join(f"[0:a]atrim={s['s']:.3f}:{s['s'] + n / FPS:.3f},asetpts=PTS-STARTPTS,apad=whole_dur={n / FPS:.4f}[a{k}];" for k, (_, s, _, n, _) in enumerate(plan))
         run("ffmpeg", "-loglevel", "error", "-y", "-i", "public/vo.mp3", "-filter_complex", f + "".join(f"[a{k}]" for k in range(len(plan))) + f"concat=n={len(plan)}:v=0:a=1,atrim=0:{c / FPS - .08:.3f}[o]", "-map", "[o]", "-ac", "1", "-ar", "44100", "-b:a", "192k", sound)
         urls = upload(reel, sound); print(f"lip sync: {len(plan)} scenes, {c / FPS:.1f} s, about {c / FPS * 278:.0f} credits per try")
-        for go in range(1, MAX_TRIES + 1):
+        for go in range(1, min(MAX_TRIES, int(MAX_TOTAL / (c / FPS))) + 1):
             out = f"{w}/try{go}.mp4"; why = synced(*urls, out)
             if why: note = why; print(f"try {go}: {why}"); continue
             bad, q = judge(out, reel, sound, parts); print(f"try {go}: {'GOOD' if not bad else 'REFUSED: ' + '; '.join(bad)} {q}")
