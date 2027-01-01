@@ -34,7 +34,7 @@ export type FlowScene = {
   presenter?: { dir: string; n: number; synced: boolean; top?: number; chin?: number }; // head top and chin, y in the frame
   text?: string; text2?: string; text2At?: number; plate2?: string; low?: boolean; // number: a time such as 7:47:27; low: a face stands where the words would go
   hook?: boolean; // opening: title + plate are one sentence and always stand together
-  punchAt?: number; fx?: number; fy?: number; pipFrom?: number; pipTo?: number; splitAt?: number; // second look inside one line
+  punchAt?: number; fx?: number; fy?: number; pipFrom?: number; pipTo?: number; splitAt?: number; pipY?: number; topImg?: string; room?: string; botImg?: string; // second look inside one line
 };
 export type FlowProps = { total: number; scenes: FlowScene[]; vo: string; bed?: string };
 
@@ -111,7 +111,7 @@ const Presenter: React.FC<{ t: number; sc: FlowScene; style?: React.CSSPropertie
 };
 // the presenter stands inside the story: that shot's own picture, out of focus
 const Room: React.FC<{ sc: FlowScene; z?: number; dim?: number }> = ({ sc, z = 1, dim = 0.4 }) => (
-  <><Img src={staticFile(sc.img)} style={{ ...full, filter: "blur(16px)", transform: `scale(${1.1 * z})` }} /><AbsoluteFill style={{ background: `linear-gradient(rgba(24,34,38,${dim + 0.12}), rgba(24,34,38,${dim - 0.1}))` }} /></>
+  <><Img src={staticFile(sc.room || sc.img)} style={{ ...full, filter: "blur(16px)", transform: `scale(${1.1 * z})` }} /><AbsoluteFill style={{ background: `linear-gradient(rgba(24,34,38,${dim + 0.12}), rgba(24,34,38,${dim - 0.1}))` }} /></>
 );
 
 // where the presenter stands so that the words above the head stay readable
@@ -245,7 +245,7 @@ const Globe: React.FC<Ctx> = (c) => {
         {(t > sc.titleAt - 0.15 || prev) && <g transform={`translate(${PIN.x} ${PIN.y}) scale(${prev ? 1 : pin})`}><circle r={mx(40, 90, ring)} fill="none" stroke={INK} strokeWidth={5} opacity={1 - ring} /><circle r={26} fill={INK} /><circle r={10} fill={CREAM} /></g>}
       </svg>
       <Title t={t} at={sc.titleAt} text={sc.place || ""} y={360} size={fit(sc.place || "", 210)} color={INK} />
-      {sc.country && sc.country !== sc.place && <Plate t={t} at={sc.plateAt} text={sc.country} cx={540} y={360 + fit(sc.place || "", 210) + 14} size={88} />}
+      {sc.country && sc.country !== sc.place && <Plate t={t} at={sc.plateAt} text={sc.country} cx={540} y={360 + fit(sc.place || "", 210) + 14} size={88} bg={TEAL} />}
       {i > 0 && t < sc.s - LEAD + 0.62 && <Card r={lerpR(FULL, PINR, io((t - sc.s + LEAD) / 0.6))} shadow={0.6}><Scene all={all} i={i - 1} t={Math.min(t, sc.s)} depth={c.depth + 1} /></Card>}
       {c.depth === 0 && <Cap t={t} words={sc.words} color={INK} />}
     </AbsoluteFill>
@@ -270,7 +270,7 @@ const Compare: React.FC<Ctx> = (c) => {
 const Split: React.FC<Ctx & { open?: number }> = (c) => {
   const { t, sc, i, all } = c, o = c.open || 0, two = sc.splitAt !== undefined && sc.splitAt > sc.s + 0.5; // two = the first picture is full screen until its half of the sentence is over
   const p = i ? prog(t, sc.s) : 1, p2 = two ? prog(t, sc.splitAt! + 0.2) : 1, q = ease((t - sc.s) / 5), h = H / 2 - 5;
-  const half = (k: number, top: boolean) => { const src = all[k], y0 = -((top ? sc.topY : sc.bottomY) ?? 400); return (
+  const half = (k: number, top: boolean) => { const src = { img: (top ? sc.topImg : sc.botImg) || all[k].img }, y0 = -((top ? sc.topY : sc.bottomY) ?? 400); return (
     <div style={{ position: "absolute", left: 0, top: top ? 0 : H / 2 + 5, width: W, height: top ? mx(H, h, p2) : h, overflow: "hidden", transform: `translateY(${top ? -((1 - p) + o) * (mx(H, h, p2) + 40) : (Math.max(two ? 0 : 1 - p, 1 - p2) + o) * (h + 40)}px)` }}>
       <Img src={staticFile(src.img)} style={{ position: "absolute", left: 0, top: top ? y0 * p2 : y0, width: W, height: H, objectFit: "cover", transform: `scale(${1.03 + 0.05 * q})` }} />
       <AbsoluteFill style={{ background: "linear-gradient(rgba(12,18,22,.08) 40%, rgba(12,18,22,.62))" }} />
@@ -296,7 +296,7 @@ const List: React.FC<Ctx> = (c) => {
       {items.map((r, k) => { const p = back((t - r.at + 0.08) / 0.5), on = k === act; return t < r.at - 0.08 ? null : (
         <div key={k} style={{ position: "absolute", left: 70, top: 290 + k * 192, width: 940, height: 168, borderRadius: 30, background: on ? CREAM : "rgba(249,246,241,.66)", display: "flex", alignItems: "center", transform: `translateX(${(1 - p) * (k % 2 ? 900 : -900)}px) scale(${on ? 1.02 : 1})`, boxShadow: "0 18px 50px rgba(0,0,0,.28)" }}>
           <div style={{ width: 168, height: 168, flexShrink: 0, borderRadius: 30, background: on ? CORAL : INK, color: on ? INK : "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: SERIF, fontStyle: "italic", fontWeight: 600, fontSize: 116 }}>{k + 1}</div>
-          <div style={{ marginLeft: 40, fontFamily: SANS, fontWeight: 900, fontSize: Math.min(100, 720 / Math.max(1, r.text.length * 0.56)), letterSpacing: -4, color: INK, whiteSpace: "nowrap" }}>{r.text}</div>
+          <div style={{ marginLeft: 40, fontFamily: SANS, fontWeight: 900, fontSize: r.text.length > 24 ? 64 : Math.min(100, 720 / Math.max(1, r.text.length * 0.56)), lineHeight: 1.05, letterSpacing: r.text.length > 24 ? -2.5 : -4, color: INK, whiteSpace: r.text.length > 24 ? "normal" : "nowrap", width: 720 }}>{r.text}</div>
         </div>); })}
       <Presenter t={t} sc={sc} style={tf(st.a, st.s * (1 + 0.02 * q))} />
       <SCap {...c} y={1540} />
@@ -304,9 +304,9 @@ const List: React.FC<Ctx> = (c) => {
   );
 };
 // presenter close-up with the words above the head; for part of the line the shot's own picture takes over and the presenter becomes a circle
-const PIP: R = { x: 700, y: 1080, w: 310, h: 310, r: 155 };
+const PIP0: R = { x: 700, y: 1080, w: 310, h: 310, r: 155 };
 const Talk: React.FC<Ctx & { close?: boolean }> = (c) => {
-  const { t, sc, close } = c, q = ease((t - sc.s + LEAD) / (sc.e - sc.s + 1)), title = close ? "triathlon" : sc.title || "", ts = fit(title, 240);
+  const { t, sc, close } = c, PIP = { ...PIP0, y: sc.pipY ?? PIP0.y }, q = ease((t - sc.s + LEAD) / (sc.e - sc.s + 1)), title = close ? "triathlon" : sc.title || "", ts = fit(title, 240);
   const st = stand(sc, title ? 320 + ts * (close ? 0.95 : 0.84) + (close ? 90 : 0) : 330, 800, 1.14), k = sc.pipFrom ? io((t - sc.pipFrom + 0.2) / 0.5) : sc.pipTo ? 1 - io((t - sc.pipTo + 0.1) / 0.5) : 0;
   const s2 = 900 / st.h, a2 = 192 - s2 * (st.mid - 768), z = fit(sc.plate || "", 200);
   return (

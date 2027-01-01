@@ -11,3 +11,7 @@ flow-props.json
 flow-beats.txt
 flow.env
 __pycache__/
+public/bf/
+brief-flow*
+bf-*
+bf.env
