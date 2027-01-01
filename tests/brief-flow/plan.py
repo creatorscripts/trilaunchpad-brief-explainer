@@ -19,7 +19,7 @@ F=lambda d,n=48,top=119,chin=800:dict(dir=f"bf/{d}",n=n,synced=False,top=top,chi
 S=[
  dict(type="talk",img=I("card"),title="Your first triathlon",titleAt=-.6,plate="starts in a pool",plateAt=-.3,hook=True,pipFrom=2.3,pipY=960,presenter=F("excited",48,85,800)),
  dict(type="map",img=I("card"),place="The Colony",country="Texas, USA",titleAt=4.72,plateAt=5.4,lon=-96.8864,lat=33.0890,countryId="840"),
- dict(type="photo",img=I("pn-01"),cut="bf/runner.png",band="top",title="Mar 21",titleAt=6.42,plate="2027",plateAt=7.74,ty=330,tx=485),
+ dict(type="photo",img=I("pn-01"),cut="bf/runner.png",band="top",title="Mar 21",titleAt=6.42,plate="2027",plateAt=7.74,ty=330,tx=452),
  dict(type="number",img=I("b-03"),cut="bf/f12.png",band="top",value=12,unit="weeks to prepare",titleAt=10.38,plateAt=10.7),
  dict(type="strike",img=I("a-03"),band="top",title="Open water",titleAt=12.35,plate="It's a pool",plateAt=13.3),
  dict(type="number",img=I("pn-06"),band="top",value=300,unit="meter swim",titleAt=14.66,plateAt=15.1),
