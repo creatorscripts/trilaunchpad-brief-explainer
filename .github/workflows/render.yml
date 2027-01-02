@@ -67,6 +67,7 @@ jobs:
           HP=python3; /tmp/host/bin/python -c "import mediapipe, cv2" 2>/dev/null && HP=/tmp/host/bin/python || LIPSYNC=
           LIPSYNC="$LIPSYNC" $HP scripts/host_lipsync.py
           cat host.env >> "$GITHUB_ENV"
+          python3 scripts/flow_hold.py brief-flow-props.json || echo "::warning::two-second rule not applied"
           source brief-flow.env
           python3 scripts/make_bed.py public/bf/bed.wav "$BF_FRAMES" "$BF_CUTS" sync
           npx remotion render src/index.ts FlowStory out/bf-raw.mp4 --props=brief-flow-props.json --codec=h264 --crf=23 --concurrency=4
@@ -101,6 +102,15 @@ jobs:
           bash scripts/prune-renders.sh
           git diff --cached --quiet || git commit -m "render ($STYLE): $RUN_KEY"
           git pull --rebase -X theirs -q && git push -q
+
+      # Final reviewer: looks at the finished frames. Reports only (Cliq when something is wrong), never blocks.
+      - name: Final reviewer
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          pip install -q opencv-python-headless numpy
+          python3 scripts/review_env.py; REVIEW=$(grep '^REVIEW=' "$GITHUB_ENV" | tail -1 | cut -d= -f2-) python3 scripts/review_flow.py watch "docs/renders/$FILE" review-script.txt "Race brief $RUN_KEY"
 
       - name: Wait for GitHub Pages
         run: |

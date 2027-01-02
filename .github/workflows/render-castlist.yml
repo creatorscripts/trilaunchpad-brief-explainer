@@ -72,6 +72,15 @@ jobs:
             echo "push attempt $i failed, retrying"; sleep $((i * 5 + RANDOM % 5))
           done
 
+      # Final reviewer: looks at the finished frames. Reports only (Cliq when something is wrong), never blocks.
+      - name: Final reviewer
+        if: success()
+        continue-on-error: true
+        timeout-minutes: 8
+        run: |
+          pip install -q opencv-python-headless numpy
+          python3 scripts/review_env.py; REVIEW=$(grep '^REVIEW=' "$GITHUB_ENV" | tail -1 | cut -d= -f2-) python3 scripts/review_flow.py watch "docs/renders/$FILE" review-script.txt "Cast List $RUN_KEY $LANG_CODE"
+
       - name: Wait for GitHub Pages
         run: |
           URL="$PAGES_BASE/renders/$FILE"

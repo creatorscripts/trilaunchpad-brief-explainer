@@ -10,9 +10,15 @@ public/flow/
 flow-props.json
 flow-beats.txt
 flow.env
+flow-fixes.json
+flow-cover.json
+review*.jpg
+review*.json
 __pycache__/
 public/bf/
 brief-flow*
 bf-*
 bf.env
 host.env
+flow-props-1.json
+review-script.txt
