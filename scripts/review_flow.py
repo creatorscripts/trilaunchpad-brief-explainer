@@ -19,6 +19,7 @@ CHECK EVERY SHOT
 1. MUTE: read only the BIG words of that shot (title and colored plate), not the small caption. Would a stranger understand what the sentence says? Two loose words that say nothing together fail (won / race, headquarters / same city, sighting / cannot prove). A true, plain phrase passes (pool photo / proves nothing).
 2. TRUE: the big words must not say more than, or the opposite of, the sentence.
 3. PICTURE: does the picture fit the sentence? A general triathlon picture is fine. Wrong is: a picture that shows something else than what is said, a finish or medal before the payoff, an invented face of a real athlete, a hospital or injury at the end.
+   THE HOST: a cartoon animal (capybara, dolphin, greyhound, falcon) or a cartoon man with a cap and grey beard presents these videos. He talks to the viewer, he is never meant to be the athlete in the story. He is right in every shot of type talk, list, compare and close: never report him, never ask for another picture there.
 4. READABLE: words cut off at the edge, hidden behind a person, over a face, or two texts on top of each other.
 """
 FIX = RULES + """
@@ -27,7 +28,7 @@ set may hold: title (max 14 characters), plate (max 20 characters), title_word, 
 HARD RULE: use only words that are in that shot's own sentence, plus small words (not, no, a, the, of, for, in, to, is, your). Anything else is thrown away. title_word and plate_word are the single spoken word at which the text appears, copied from the sentence. Always send title and plate together, lower case except names. If no good phrase exists, send both empty: then only the caption stays.
 Never write a race brand (IRONMAN, 70.3, 140.6, T100, Challenge): leave it out. Read your phrase once more without the sentence: "won a / race" still says nothing, "gold / and world titles" does. Count the characters.
 For a strike or number shot that cannot be saved, add "type":"photo" and give title and plate. For a split, keep the split and fix its four texts.
-picture: only when the picture is clearly wrong: the number of another shot, at least 2 away, whose picture fits better.
+picture: only for shots of type photo, number or strike, only when the picture is clearly wrong: the number of another shot, at least 2 away, whose picture fits better.
 Shots of type list, compare, chat, map, route and close: report a problem but send no set.
 cue_ok: if a coral ring is drawn in the first frames, does it clearly go around the thing the opening words are about? No ring = true.
 

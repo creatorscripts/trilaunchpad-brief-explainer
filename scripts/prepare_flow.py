@@ -386,7 +386,7 @@ for i in range(N):
     if wide[i]: recrop(i)
 for f in FIX.get("fixes") or []:  # picture does not fit the sentence: borrow a better one, never the one right before or after
     i, k = int(f.get("shot") or 0) - 1, int(f.get("picture") or 0) - 1
-    if 0 < i < N and 0 <= k < N and abs(i - k) >= 2: open(f"{OUT}/s{i}.jpg", "wb").write(open(f"{OUT}/s{k}.jpg", "rb").read()); clips[i] = ""; _f.pop(i, None); _m.pop(i, None); os.path.exists(f"{OUT}/c{i}.png") and os.remove(f"{OUT}/c{i}.png"); print(f"   {i+1}: reviewer: picture {k+1} instead")
+    if 0 < i < N and 0 <= k < N and abs(i - k) >= 2 and str(scenes_in.get(i + 1, {}).get("type") or "photo") in ("photo", "number", "strike"): open(f"{OUT}/s{i}.jpg", "wb").write(open(f"{OUT}/s{k}.jpg", "rb").read()); clips[i] = ""; _f.pop(i, None); _m.pop(i, None); os.path.exists(f"{OUT}/c{i}.png") and os.remove(f"{OUT}/c{i}.png"); print(f"   {i+1}: reviewer: picture {k+1} instead")
 S, pops, PRES = [], [], {"talk", "compare", "list", "close"}
 
 
