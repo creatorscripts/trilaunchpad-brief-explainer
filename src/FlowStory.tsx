@@ -34,6 +34,7 @@ export type FlowScene = {
   presenter?: { dir: string; n: number; synced: boolean; top?: number; chin?: number }; // head top and chin, y in the frame
   text?: string; text2?: string; text2At?: number; plate2?: string; low?: boolean; // number: a time such as 7:47:27; low: a face stands where the words would go
   hook?: boolean; // opening: title + plate are one sentence and always stand together
+  looks?: { at: number; z: number }[]; clearAt?: number; cue?: { x: number; y: number; r: number }; // two-second rule: extra camera moves; words leave and the camera goes in; coral ring on the thing to watch
   punchAt?: number; fx?: number; fy?: number; pipFrom?: number; pipTo?: number; splitAt?: number; pipY?: number; topImg?: string; room?: string; botImg?: string; // second look inside one line
 };
 export type FlowProps = { total: number; scenes: FlowScene[]; vo: string; bed?: string };
@@ -52,6 +53,14 @@ const mx = (a: number, b: number, p: number) => a + (b - a) * p;
 const LEAD = 0.32, DUR = 0.74; // hand-off starts LEAD before the line
 const prog = (t: number, s: number, d = DUR) => io((t - (s - LEAD)) / d);
 const blurAt = (t: number, s: number, k: number, d = DUR) => { const v = Math.abs(prog(t + 0.017, s, d) - prog(t - 0.017, s, d)) * 30 * d * k; return v > 0.6 ? `blur(${v.toFixed(1)}px)` : undefined; };
+const IO4 = (t: number, a: number) => io((t - a + 0.12) / 0.42);
+const look = (t: number, z0: number, looks?: { at: number; z: number }[]) => { let z = z0; for (const l of looks || []) z = mx(z, l.z, IO4(t, l.at)); return z; };
+// first second: a ring drawn around the one thing to watch, gone before the camera moves on
+const Cue: React.FC<{ t: number; c?: { x: number; y: number; r: number } }> = ({ t, c }) => {
+  if (!c || t > 1.75) return null;
+  const p = out((t - 0.12) / 0.45), o = 1 - cl((t - 1.4) / 0.3), L = 2 * Math.PI * c.r;
+  return <svg width={W} height={H} style={{ position: "absolute", left: 0, top: 0, opacity: o }}><circle cx={c.x} cy={c.y} r={c.r * (1 + 0.04 * Math.sin(t * 9))} fill="none" stroke={CORAL} strokeWidth={17} strokeLinecap="round" strokeDasharray={`${L * p} ${L * 1.2}`} transform={`rotate(-110 ${c.x} ${c.y})`} style={{ filter: "drop-shadow(0 3px 10px rgba(6,12,15,.5))" }} /></svg>;
+};
 const fit = (s: string, base: number, w = 940) => Math.min(base, w / Math.max(1, s.length * 0.575));
 
 type R = { x: number; y: number; w: number; h: number; r: number; rot?: number };
@@ -130,19 +139,22 @@ const Photo: React.FC<Ctx> = (c) => {
   const { t, sc } = c, q = ease((t - sc.s + LEAD) / (sc.e - sc.s + 1)), moving = sc.clip && c.depth === 0 && !sc.cut;
   const top = sc.band !== "low", cx = sc.tx ?? 540, tw = sc.tw ?? 940, ts = sc.title ? fit(sc.title, top ? 230 : 190, tw) : 0, y = sc.ty ?? (top ? 300 : 1130);
   // quick push in on a spoken word: one picture gives two looks. With a cut-out the whole picture moves, so no letter gets covered.
-  const pu = sc.punchAt ? io((t - sc.punchAt + 0.12) / 0.42) : 0, zo = 1 + pu * (sc.cut ? 0.1 : 0.34), org = `${sc.fx ?? 540}px ${sc.fy ?? 960}px`;
+  const pu = sc.punchAt ? io((t - sc.punchAt + 0.12) / 0.42) : 0, zo = look(t, 1 + pu * (sc.cut ? 0.1 : 0.34), sc.looks), cz = sc.clearAt ? IO4(t, sc.clearAt) : 0, org = `${sc.fx ?? 540}px ${sc.fy ?? 960}px`;
   const inner = <>
       <AbsoluteFill style={{ background: top ? "linear-gradient(rgba(12,18,22,.58), rgba(12,18,22,0) 42%, rgba(12,18,22,0) 66%, rgba(12,18,22,.5))" : "linear-gradient(rgba(12,18,22,.12), rgba(12,18,22,0) 40%, rgba(12,18,22,.68))" }} />
-      {sc.title && <Title t={t} at={sc.titleAt} text={sc.title} x={2 * cx - 1080} y={y} size={ts} />}
+      {sc.title && <div style={{ opacity: 1 - cz }}><Title t={t} at={sc.titleAt} text={sc.title} x={2 * cx - 1080} y={y} size={ts} /></div>}
       {sc.cut && <Img src={staticFile(sc.cut)} style={{ ...full, transformOrigin: "50% 80%", transform: `scale(${1.035 + 0.075 * q})` }} />}
-      {sc.plate && <Plate t={t} at={sc.plateAt} text={sc.plate} cx={cx} y={sc.title ? y + ts * 1.02 + 8 : top ? 330 : 1290} size={Math.min(100, tw / Math.max(1, sc.plate.length * 0.5 + 0.6), top ? 100 : 88)} />}
+      {sc.plate && <div style={{ opacity: 1 - cz }}><Plate t={t} at={sc.plateAt} text={sc.plate} cx={cx} y={sc.title ? y + ts * 1.02 + 8 : top ? 330 : 1290} size={Math.min(100, tw / Math.max(1, sc.plate.length * 0.5 + 0.6), top ? 100 : 88)} /></div>}
   </>;
   return (
     <AbsoluteFill style={{ overflow: "hidden", background: INK }}>
+      <AbsoluteFill style={{ transformOrigin: org, transform: cz > 0 ? `scale(${1 + 0.3 * cz})` : undefined, filter: sc.clearAt ? blurAt(t, sc.clearAt + 0.2, 1.4, 0.42) : undefined }}>
       <AbsoluteFill style={sc.cut ? { transformOrigin: `${cx}px 700px`, transform: `scale(${zo})` } : { transformOrigin: org, transform: `scale(${zo})`, filter: sc.punchAt ? blurAt(t, sc.punchAt + 0.2, 1.6, 0.42) : undefined }}>
       <Img src={staticFile(sc.img)} style={{ ...full, transform: `scale(${1.03 + 0.04 * q})` }} />
       {moving && <Sequence from={Math.round((sc.s - LEAD) * 30)} layout="none"><OffthreadVideo src={staticFile(sc.clip!)} muted style={{ ...full, transform: `scale(${1.02 + 0.03 * q})` }} /></Sequence>}
       {sc.cut ? inner : null}
+      {c.i === 0 && c.depth === 0 && <Cue t={t} c={sc.cue} />}
+      </AbsoluteFill>
       </AbsoluteFill>
       {sc.cut ? null : inner}
       <SCap {...c} />
@@ -350,7 +362,11 @@ const Chat: React.FC<Ctx> = (c) => {
   );
 };
 
-const Scene: React.FC<{ all: FlowScene[]; i: number; t: number; depth: number }> = ({ all, i, t, depth }) => {
+const Scene: React.FC<{ all: FlowScene[]; i: number; t: number; depth: number }> = (p) => {
+  const sc = p.all[p.i], z = sc.type === "photo" ? 1 : look(p.t, 1, sc.looks);
+  return z === 1 ? <Scene0 {...p} /> : <AbsoluteFill style={{ transformOrigin: "50% 45%", transform: `scale(${z})` }}><Scene0 {...p} /></AbsoluteFill>;
+};
+const Scene0: React.FC<{ all: FlowScene[]; i: number; t: number; depth: number }> = ({ all, i, t, depth }) => {
   const sc = all[i], c = { all, i, t, depth, sc };
   if (depth > 2) return <Img src={staticFile(sc.img)} style={full} />;
   switch (sc.type) {

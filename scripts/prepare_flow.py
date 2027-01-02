@@ -69,6 +69,27 @@ scenes_in = {}
 for k, s in enumerate((plan or {}).get("scenes") or []):
     if isinstance(s, dict): scenes_in[int(s.get("shot") or k + 1)] = s
 if not scenes_in: sys.exit("no scene plan")
+CALM = bool((plan or {}).get("calm"))  # illness, injury, grief, danger: slower, no cue on the opening picture
+# Second pass only: what the final reviewer (scripts/review_flow.py) saw in the finished reel.
+FIX = json.load(open("flow-fixes.json")) if os.path.exists("flow-fixes.json") else {}
+SMALL = set("a an the of for in on at to is not no never without but and or only still your you who what why how with from".split())
+def apply_fixes():
+    n = lambda z: re.sub(r"[^a-z0-9]", "", str(z).lower())
+    for f in FIX.get("fixes") or []:
+        i = int(f.get("shot") or 0); q = scenes_in.get(i)
+        if q is None or not isinstance(f.get("set"), dict): continue
+        said = {n(z) for w in (beats.get(i) or "").split() for z in [w] + w.split("-")} | {n(z).removesuffix("s") for z in (beats.get(i) or "").split()}
+        new = {}
+        for k, v in f["set"].items():
+            if k == "type" and v == "photo" and f["set"].get("title"): new[k] = v
+            if k in ("title", "plate", "top_title", "top_plate", "bottom_title", "bottom_plate"):
+                v = re.sub(r"\s+", " ", str(v or "")).strip(); ws = [n(z) for z in re.split(r"[\s-]+", v) if n(z)]
+                if all(z in said or z.removesuffix("s") in said or z in SMALL for z in ws) and len(v) <= (20 if "plate" in k else 14) and not any(re.search(x, v, re.I) for x, _ in BRAND): new[k] = v
+                else: print(f"   {i}: reviewer's {k} '{v}' refused (not in the line, too long or a race brand)")
+            if k in ("title_word", "plate_word", "top_word", "bottom_word", "top_plate_word", "bottom_plate_word"): new[k] = str(v or "")
+        if any(k in f["set"] and k not in new for k in ("title", "plate", "top_title", "top_plate", "bottom_title", "bottom_plate")): continue  # half a phrase is worse than the old one
+        q.update(new); print(f"   {i}: reviewer fix {new} ({str(f.get('problem') or '')[:90]})")
+apply_fixes()
 
 
 def hook_lines():
@@ -363,6 +384,9 @@ def spoken_numbers(i): return [float(ORD[z]) for w in T[i]["words"] for z in [re
 # ---------- scenes ----------
 for i in range(N):
     if wide[i]: recrop(i)
+for f in FIX.get("fixes") or []:  # picture does not fit the sentence: borrow a better one, never the one right before or after
+    i, k = int(f.get("shot") or 0) - 1, int(f.get("picture") or 0) - 1
+    if 0 < i < N and 0 <= k < N and abs(i - k) >= 2 and str(scenes_in.get(i + 1, {}).get("type") or "photo") in ("photo", "number", "strike"): open(f"{OUT}/s{i}.jpg", "wb").write(open(f"{OUT}/s{k}.jpg", "rb").read()); clips[i] = ""; _f.pop(i, None); _m.pop(i, None); os.path.exists(f"{OUT}/c{i}.png") and os.remove(f"{OUT}/c{i}.png"); print(f"   {i+1}: reviewer: picture {k+1} instead")
 S, pops, PRES = [], [], {"talk", "compare", "list", "close"}
 
 
@@ -507,6 +531,13 @@ for i in range(N):
     if ty == "photo" or ty in ("number", "strike", "route", "talk"): pops += [sc["titleAt"]] * bool(sc.get("title") or sc.get("value")) + [sc["plateAt"]] * bool(sc.get("plate"))
     pops += [sc[k] for k in ("punchAt", "text2At", "pipFrom", "pipTo", "splitAt", "leftAt", "rightAt", "topAt", "topPlateAt", "bottomAt", "bottomPlateAt", "sendAt", "replyAt") if k in sc] + [x["at"] for x in sc.get("items", [])] + ([sc["titleAt"]] if ty in ("map", "close") else [])
     print(f"{i+1:2d} {ty:8s} {'(' + why + ')' if why else '':34s} {sc.get('title','')} | {sc.get('plate','')}")
+
+# ---------- two-second rule: nothing on screen stays the same for longer than 2 seconds ----------
+sys.path.insert(0, "scripts")
+from flow_hold import hold
+pops += hold(S, total, CALM)
+c = FIX.get("cue") or {}
+if c.get("r") and S[0]["type"] in ("photo", "number", "strike") and not CALM: S[0]["cue"] = dict(x=int(c["x"]), y=int(c["y"]), r=int(min(260, max(70, c["r"])))); pops.append(0.2)
 
 # ---------- Instagram cover: the opening picture with the full hook ----------
 z = {k: v for k, v in S[0].items() if k in ("s", "e", "img", "presenter", "low")}; z.update(type="talk" if z.get("presenter") else "photo", words=[], titleAt=99, plateAt=99)

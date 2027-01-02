@@ -22,7 +22,7 @@ concurrency:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 130
     env:
       PAGES_BASE: https://creatorscripts.github.io/trilaunchpad-brief-explainer
     steps:
@@ -41,24 +41,39 @@ jobs:
           pip install -q "earshot @ git+https://github.com/Leonxlnx/earshot@7a7f7c5c70d4a763a1eca4b3666af7c77e313f97" || echo "earshot install failed; renders without sound effects"
 
       - name: Prepare payload and assets
-        run: node scripts/prepare-story.mjs
+        run: |
+          node scripts/prepare-story.mjs
+          python3 scripts/review_env.py
 
       # FLOW style (Kai rules, live since 2026-12-28): one continuous camera, scene plan from the Make SCENE DIRECTOR.
       # This is the version that is published. Any failure here leaves FLOW_OK empty and the old style takes over.
       - name: Flow style render
         continue-on-error: true
-        timeout-minutes: 40
+        timeout-minutes: 75
         run: |
           set -euo pipefail
           [ "$(jq -r '(if (.client_payload // {}) == {} then .inputs.payload else .client_payload end) | if type == "string" then fromjson else . end | .opts.plan // ""' "$GITHUB_EVENT_PATH")" != "" ] || { echo "::warning::no scene plan, old style is used"; exit 1; }
           pip install -q faster-whisper "rembg[cpu]" opencv-python-headless
+          rm -f flow-fixes.json
+          flow_render() {  # $1 = finished file
+            source flow.env &&
+            python3 scripts/make_bed.py public/flow/bed.wav "$FLOW_FRAMES" "$FLOW_CUTS" sync &&
+            npx remotion render src/index.ts FlowStory out/flow-raw.mp4 --props=flow-props.json --codec=h264 --crf=23 --concurrency=4 &&
+            { python3 scripts/add_sfx.py out/flow-raw.mp4 out/flow-sfx.mov "$FLOW_CUTS" brief flow-beats.txt || cp out/flow-raw.mp4 out/flow-sfx.mov; } &&
+            ffmpeg -loglevel error -y -i out/flow-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "$1" &&
+            python3 scripts/check_flow.py "$1" "$(python3 -c "print($FLOW_FRAMES/30)")"
+          }
           python3 scripts/prepare_flow.py
+          python3 scripts/review_flow.py cue || echo "::warning::no ring on the opening picture"
+          flow_render out/flow-final.mp4
+          # FINAL REVIEWER: looks at the finished frames, one round of fixes. It can improve the reel, never block it.
+          cp flow-props.json flow-props-1.json
+          if python3 scripts/review_flow.py review out/flow-final.mp4; then
+            if python3 scripts/prepare_flow.py && flow_render out/flow-2.mp4 && python3 scripts/review_flow.py again out/flow-final.mp4 out/flow-2.mp4; then
+              mv out/flow-2.mp4 out/flow-final.mp4; echo "reviewer: version 2 is published"
+            else cp flow-props-1.json flow-props.json; echo "::warning::reviewer: version 2 was not better, version 1 is published"; fi
+          fi
           source flow.env
-          python3 scripts/make_bed.py public/flow/bed.wav "$FLOW_FRAMES" "$FLOW_CUTS" sync
-          npx remotion render src/index.ts FlowStory out/flow-raw.mp4 --props=flow-props.json --codec=h264 --crf=23 --concurrency=4
-          python3 scripts/add_sfx.py out/flow-raw.mp4 out/flow-sfx.mov "$FLOW_CUTS" brief flow-beats.txt || cp out/flow-raw.mp4 out/flow-sfx.mov
-          ffmpeg -loglevel error -y -i out/flow-sfx.mov -c:v copy -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart out/flow-final.mp4
-          python3 scripts/check_flow.py out/flow-final.mp4 "$(python3 -c "print($FLOW_FRAMES/30)")"
           echo "FLOW_OK=1" >> "$GITHUB_ENV"
           # Instagram cover (cover_url in Make 4916205): full hook on the opening picture; backup = the exact frame where all hook words are on screen
           npx remotion still src/index.ts FlowCover out/cover.jpg --props=flow-cover.json --image-format=jpeg --jpeg-quality=90 \
