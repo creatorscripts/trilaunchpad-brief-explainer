@@ -114,6 +114,18 @@ def still(i):
     im = ImageOps.exif_transpose(Image.open(f"{OUT}/raw{i}")).convert("RGB")
     ImageOps.fit(im, (1080, 1920), Image.LANCZOS, centering=(0.5, 0.5)).save(f"{OUT}/s{i}.jpg", quality=92); return im.width / im.height > 0.75
 with ThreadPoolExecutor(6) as ex: wide = list(ex.map(still, range(N)))
+# Real athlete photos chosen by Francisco (sheet "Athlete photos"): only where the line names that athlete. Any problem = the reel goes on without them.
+sys.path.insert(0, "scripts")
+PHOTO, credits = {}, []
+try:
+    import athlete_photos
+    PHOTO, credits = athlete_photos.choose(opts.get("photos"), beats, {k: str(q.get("type") or "photo").lower().strip() for k, q in scenes_in.items()}, N, CALM, OUT)
+    for i, src in PHOTO.items():
+        ImageOps.exif_transpose(Image.open(src)).convert("RGB").save(f"{OUT}/raw{i}", "JPEG", quality=95)
+        im = Image.open(f"{OUT}/raw{i}"); ImageOps.fit(im, (1080, 1920), Image.LANCZOS, centering=(0.5, 0.5)).save(f"{OUT}/s{i}.jpg", quality=92)
+        wide[i] = im.width / im.height > 0.75; clips[i] = ""  # a real person is never animated
+except Exception as e: print("athlete photos skipped:", str(e)[:200])
+open("photo-credits.txt", "w").write(" | ".join(credits))
 ok = [w is not None for w in wide]
 for i in range(N):
     if not ok[i]:
@@ -284,7 +296,7 @@ def place(i, text, kind="photo"):
     if kind == "number":
         size = min(560, (tw + 40) / (len(re.sub(r"[.,]", "", text)) * 0.6 + len(re.findall(r"[.,]", text)) * 0.28)); yy, line = 330 + (560 - size) * 0.25, 0.9
     else: size = min(350 if kind == "strike" else 230, tw / max(1, len(text) * 0.575)); yy, line = (310 + (350 - size) * 0.3 if kind == "strike" else y), 0.95
-    if readable(i, text, size, cx, yy, line): return cut, band, cx, tw, y
+    if i not in PHOTO and readable(i, text, size, cx, yy, line): return cut, band, cx, tw, y  # real photo: words stay in front, no cut-out
     print(f"   {i+1}: '{text}' would be hidden, moved to the front")
     if max([f[3] for f in F], default=0) < 1190: return low
     return (None, "top", 540, 940, 270) if min(f[1] for f in F) > 600 else (None, "none", 540, 940, 1190)
@@ -386,7 +398,7 @@ for i in range(N):
     if wide[i]: recrop(i)
 for f in FIX.get("fixes") or []:  # picture does not fit the sentence: borrow a better one, never the one right before or after
     i, k = int(f.get("shot") or 0) - 1, int(f.get("picture") or 0) - 1
-    if 0 < i < N and 0 <= k < N and abs(i - k) >= 2 and str(scenes_in.get(i + 1, {}).get("type") or "photo") in ("photo", "number", "strike"): open(f"{OUT}/s{i}.jpg", "wb").write(open(f"{OUT}/s{k}.jpg", "rb").read()); clips[i] = ""; _f.pop(i, None); _m.pop(i, None); os.path.exists(f"{OUT}/c{i}.png") and os.remove(f"{OUT}/c{i}.png"); print(f"   {i+1}: reviewer: picture {k+1} instead")
+    if 0 < i < N and 0 <= k < N and abs(i - k) >= 2 and i not in PHOTO and k not in PHOTO and str(scenes_in.get(i + 1, {}).get("type") or "photo") in ("photo", "number", "strike"): open(f"{OUT}/s{i}.jpg", "wb").write(open(f"{OUT}/s{k}.jpg", "rb").read()); clips[i] = ""; _f.pop(i, None); _m.pop(i, None); os.path.exists(f"{OUT}/c{i}.png") and os.remove(f"{OUT}/c{i}.png"); print(f"   {i+1}: reviewer: picture {k+1} instead")
 S, pops, PRES = [], [], {"talk", "compare", "list", "close"}
 
 
