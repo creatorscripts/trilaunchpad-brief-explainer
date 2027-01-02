@@ -69,7 +69,7 @@ jobs:
           # FINAL REVIEWER: looks at the finished frames, one round of fixes. It can improve the reel, never block it.
           cp flow-props.json flow-props-1.json
           if python3 scripts/review_flow.py review out/flow-final.mp4; then
-            if python3 scripts/prepare_flow.py && flow_render out/flow-2.mp4 && python3 scripts/review_flow.py again out/flow-2.mp4; then
+            if python3 scripts/prepare_flow.py && flow_render out/flow-2.mp4 && python3 scripts/review_flow.py again out/flow-final.mp4 out/flow-2.mp4; then
               mv out/flow-2.mp4 out/flow-final.mp4; echo "reviewer: version 2 is published"
             else cp flow-props-1.json flow-props.json; echo "::warning::reviewer: version 2 was not better, version 1 is published"; fi
           fi

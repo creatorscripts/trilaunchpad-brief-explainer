@@ -3,7 +3,7 @@
 
 review_flow.py cue                       opening picture -> coral ring on the one thing to watch (flow-props.json, flow-fixes.json)
 review_flow.py review video.mp4 [out]    frames + script -> flow-fixes.json for ONE second pass. Exit 0 = fixes found, 3 = nothing to fix
-review_flow.py again video.mp4           second look after the fixes: exit 1 = more wrong shots than before, keep version 1
+review_flow.py again v1.mp4 v2.mp4       second look at the changed shots, before against after: exit 1 = not better, keep version 1
 review_flow.py watch video.mp4 script.txt name [calm]   any other video (cast list, race brief, story film): report only, never changes it
 env REVIEW = address of Make scenario 5142905 (never print it). Without it, or when it does not answer, every command does nothing
 and the reel goes on: the reviewer can improve a video, never block one.
@@ -37,6 +37,8 @@ WATCH = RULES + """
 This video is made by another process, so you only report. Also check that the first frame makes a stranger stop, and that no long stretch of frames looks the same.
 severity 3 = must be fixed before publishing (wrong, misleading, unreadable, offensive); 2 = weakens the video. Leave small things out.
 Answer ONLY JSON: {"problems":[{"second":0,"severity":2,"problem":""}],"summary":"one sentence"}"""
+PAIR = """You compare shots of a vertical triathlon video before and after a correction. Top row: before. Bottom row: after. For each shot decide whether AFTER is worse than BEFORE for a stranger who watches without sound: a phrase that is less clear or less true to its sentence, hidden or cut words, a picture that fits less well. Title and colored plate are one phrase ("no partnership" + "is confirmed" = no partnership is confirmed). The cartoon animal or man is the host and always fine, also in a small circle. Equal is not worse.
+Answer ONLY JSON: {"worse":[shot numbers],"summary":"one sentence"}"""
 CUE = """You choose whether the opening picture of a vertical triathlon video gets a hand-drawn ring around ONE thing in its first second, so a viewer knows where to look. The picture has a grid: columns 0 to 10 from left to right, rows 0 to 16 from top to bottom; numbers stand at the lines. The opening words are given.
 Draw a ring only if one concrete thing in the picture is what the opening words are about (the bike, the watch, the shoes, a hand on a wetsuit). Not for a whole person, a face, a landscape, or when the thing fills more than half of the picture width. Not when the words cover it: they stand in the zone given. Never for a story about illness, injury, death, grief or danger.
 Give the centre and radius in grid units. Be exact: read the grid lines nearest to the thing. For a large thing such as a bike, ring its most telling part (the front wheel, the handlebar).
@@ -106,11 +108,17 @@ elif cmd == "review":
     print("reviewer:", a.get("summary")); [print(f"  shot {f.get('shot')} ({f.get('severity')}): {f.get('problem')} -> {f.get('set')} {f.get('picture') or ''}") for f in fx]
     drop = a.get("cue_ok") is False and F.pop("cue", None) is not None
     if drop: print("  ring removed")
-    F["fixes"] = [f for f in fx if f.get("set") or f.get("picture")]; F["wrong"] = sum(f["severity"] == 3 for f in fx); json.dump(F, open("flow-fixes.json", "w"), ensure_ascii=False)
+    F["fixes"] = [f for f in fx if f.get("set") or f.get("picture")]; json.dump(F, open("flow-fixes.json", "w"), ensure_ascii=False)
     sys.exit(0 if F["fixes"] or drop else 3)
-elif cmd == "again":
-    a = look(sys.argv[2]); bad = [f for f in (a or {}).get("fixes") or [] if f.get("severity") == 3]; was = json.load(open("flow-fixes.json")).get("wrong", 0)
-    print("second look:", (a or {}).get("summary", "no answer"), [f.get("problem") for f in bad]); sys.exit(1 if len(bad) > was else 0)
+elif cmd == "again":  # version 1 against version 2, only the shots that were changed
+    P = json.load(open("flow-props.json")); S = P["scenes"]; F = json.load(open("flow-fixes.json")); N = sorted({int(f.get("shot") or 0) for f in F["fixes"]} & set(range(1, len(S) + 1)))
+    if not N: sys.exit(0)
+    def when(s, e): last = max([s.get(k, 0) for k in ("titleAt", "plateAt", "topPlateAt", "bottomAt", "bottomPlateAt") if s.get(k, 0) < e]); x = min(e - 0.45, last + 0.55); return max(s["s"] + 0.6, min(x, s["clearAt"] - 0.15) if s.get("clearAt") else x)
+    t = [when(S[n - 1], S[n]["s"] if n < len(S) else P["total"]) for n in N]; A = json.load(open("flow-props-1.json"))["scenes"]
+    t1 = [when(A[n - 1], A[n]["s"] if n < len(A) else P["total"]) for n in N]
+    im = np.vstack([sheet(sys.argv[2], t1, [f"shot {n} BEFORE" for n in N], len(N), 300), sheet(sys.argv[3], t, [f"shot {n} AFTER" for n in N], len(N), 300)]); cv2.imwrite("review-sheet.jpg", im)
+    a = ask(PAIR, "\n".join(f'shot {n}. SENTENCE: {" ".join(w[0] for w in S[n-1]["words"])}  BEFORE: {words(A[n-1])}  AFTER: {words(S[n-1])}' for n in N), im) or {}
+    bad = [x for x in a.get("worse") or [] if x in N]; print("second look:", a.get("summary", "no answer"), "| worse:", bad, "of", N); sys.exit(1 if not a or 2 * len(bad) >= len(N) else 0)
 elif cmd == "watch":
     d = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", sys.argv[2]])); n = min(40, max(12, round(d / 1.8))); t = [0.1] + [d * (k + .5) / n for k in range(1, n)]
     im = sheet(sys.argv[2], t, [f"{x:.1f}s" for x in t]); cv2.imwrite("review-sheet.jpg", im)
