@@ -70,8 +70,8 @@ def load(row, out):
     if not os.path.exists(dest):
         b = fetch(src); open(dest + ".part", "wb").write(b); Image.open(dest + ".part").verify(); os.replace(dest + ".part", dest)
     w, h = Image.open(dest).size
-    if h < 900 or min(w, h * 9 / 16) < 600: raise ValueError(f"too small: {w}x{h}")
-    return dest, " ".join(f"{who}: photo by {by or 'unknown'}, {lic}, cropped. {page}".split())[:220]
+    if h < 900 or min(w, h * 9 / 16) < 540: raise ValueError(f"too small: {w}x{h}")
+    return dest, " ".join(f"{who}: photo by {by or 'unknown'}, {lic}, cropped. {page}".split()).replace("<", "").replace(">", "")[:220]
 
 
 def choose(raw, beats, types, total, calm, out):
