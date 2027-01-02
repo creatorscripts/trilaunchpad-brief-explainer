@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           [ "$(jq -r '(if (.client_payload // {}) == {} then .inputs.payload else .client_payload end) | if type == "string" then fromjson else . end | .opts.plan // ""' "$GITHUB_EVENT_PATH")" != "" ] || { echo "::warning::no scene plan, old style is used"; exit 1; }
           pip install -q faster-whisper "rembg[cpu]" opencv-python-headless
-          rm -f flow-fixes.json
+          rm -f flow-fixes.json photo-credits.txt
           flow_render() {  # $1 = finished file
             source flow.env &&
             python3 scripts/make_bed.py public/flow/bed.wav "$FLOW_FRAMES" "$FLOW_CUTS" sync &&
@@ -128,8 +128,10 @@ jobs:
       - name: Hand off to publishing (Placid-style webhook)
         if: success() && env.CALLBACK != ''
         run: |
-          curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' \
-            -d "{\"status\":\"finished\",\"type\":\"video\",\"video_url\":\"$VIDEO_URL\",\"passthrough\":\"$PASSTHROUGH\",\"renderer\":\"remotion-story-$STYLE\"}"
+          CREDIT=""; [ "$STYLE" = "flow" ] && [ -s photo-credits.txt ] && CREDIT="$(cat photo-credits.txt)"  # photographers, for the description
+          jq -n --arg v "$VIDEO_URL" --arg p "$PASSTHROUGH" --arg r "remotion-story-$STYLE" --arg c "$CREDIT" \
+            '{status:"finished",type:"video",video_url:$v,passthrough:$p,renderer:$r,photo_credit:$c}' \
+            | curl -sS -X POST "$CALLBACK" -H 'Content-Type: application/json' --data-binary @-
 
       # The reel is already handed off. A red run here is the alert that the backup style went out.
       # Test records (run key starts with TEST-) are skipped, so a red run always means a real reel.
